@@ -4,7 +4,7 @@
 use std::collections::{HashMap, HashSet};
 
 use nh_proto::api::calls::workflow::{
-    WorkflowGraph, WorkflowNode, WorkflowNodeKind, WorkflowProblem,
+    WorkflowGraph, WorkflowNode, WorkflowNodeKind, WorkflowProblem, WorkflowStage,
 };
 
 /// The facts of the trigger that a prompt can name: `{{start.base}}`.
@@ -320,6 +320,44 @@ pub(crate) fn depths(graph: &WorkflowGraph) -> HashMap<&str, usize> {
             return depth;
         }
     }
+}
+
+/// The stages of the graph: one for each depth, with its nodes from top to bottom. A node on a
+/// loop, or after one, has no depth and is in no stage.
+pub(crate) fn stages(graph: &WorkflowGraph) -> Vec<WorkflowStage> {
+    let depths = depths(graph);
+    let last = depths.values().copied().max();
+    let Some(last) = last else {
+        return Vec::new();
+    };
+    let mut columns: Vec<Vec<&WorkflowNode>> = vec![Vec::new(); last + 1];
+    for node in &graph.nodes {
+        if let Some(depth) = depths.get(node.id.as_str()) {
+            columns[*depth].push(node);
+        }
+    }
+    columns
+        .into_iter()
+        .filter(|column| !column.is_empty())
+        .enumerate()
+        .map(|(index, mut column)| {
+            column.sort_by(|a, b| a.y.cmp(&b.y).then(a.x.cmp(&b.x)).then(a.id.cmp(&b.id)));
+            let label = if column.iter().any(|n| n.kind == WorkflowNodeKind::Manual) {
+                "Start".to_owned()
+            } else if column.len() > 1 {
+                format!("{} in parallel", column.len())
+            } else if column.iter().all(|n| n.kind == WorkflowNodeKind::Report) {
+                "Report".to_owned()
+            } else {
+                "Agent".to_owned()
+            };
+            WorkflowStage {
+                number: u32::try_from(index + 1).unwrap_or(u32::MAX),
+                label,
+                nodes: column.into_iter().map(|n| n.id.clone()).collect(),
+            }
+        })
+        .collect()
 }
 
 /// The ids of the nodes in the order in which they start when they are ready at the same time:

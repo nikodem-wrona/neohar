@@ -84,6 +84,7 @@ export function mountApp(
           answered: deliveries.expect,
           report: failures.report,
           open: (pane) => {
+            view.showPanes();
             showPane(transport, windowId, pane).catch(failures.report);
           },
         }}

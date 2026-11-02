@@ -14,6 +14,11 @@ import {
   NODE_W,
   nodeAt,
   nodeLine,
+  nodeToward,
+  openOutputs,
+  stageBands,
+  stubOf,
+  promptLine,
   referenceChips,
   removeNode,
   runLine,
@@ -54,14 +59,17 @@ test('the zoom keeps the point under the pointer in its place and stops at the l
   expect(zoomAt(view, at, 0.01).zoom).toBe(0.25);
 });
 
-test('fit shows every card in the middle of the area, never above 100 %', () => {
+test('fit shows every card in the middle of the area, never above 125 %', () => {
   const view = fitView(review.nodes, 2000, 1000);
-  expect(view.zoom).toBe(1);
+  expect(view.zoom).toBe(1.25);
   const left = toCanvas(view, { x: 0, y: 0 });
   expect(left.x).toBeLessThan(0);
   const small = fitView(review.nodes, 400, 300);
   expect(small.zoom).toBeLessThan(1);
   expect(fitView([], 400, 300)).toEqual({ x: 40, y: 40, zoom: 1 });
+  // A stub at the output of the report widens the box that Fit shows.
+  const stubbed = fitView(review.nodes, 400, 300, new Set(['report']));
+  expect(stubbed.zoom).toBeLessThan(small.zoom);
 });
 
 test('the connections come from the inputs, and a curve goes from port to port', () => {
@@ -116,8 +124,12 @@ test('a removed node takes its connections with it, and the trigger stays', () =
 });
 
 test('a card says its harness and settings, and a run says its state', () => {
-  expect(nodeLine(review.nodes[1] as WorkflowNode)).toBe('Codex · high · read-only');
-  expect(nodeLine(node({ id: 'fix', can_edit: true }))).toBe('Claude Code · can edit');
+  expect(nodeLine(review.nodes[1] as WorkflowNode)).toBe('Codex · high');
+  expect(nodeLine(node({ id: 'fix', can_edit: true }))).toBe('Claude Code');
+  expect(promptLine(node({ id: 'p', prompt: '\n  Review the diff.\nThen more.' }))).toBe(
+    'Review the diff.',
+  );
+  expect(promptLine(review.nodes[0] as WorkflowNode)).toBe('');
   expect(nodeLine(review.nodes[0] as WorkflowNode, 'origin/main')).toBe('base origin/main');
   expect(nodeLine(node({ id: 'r', kind: 'report', summary_by: 'claude' }))).toBe(
     'summary by Claude Code',
@@ -164,4 +176,47 @@ test('an execution needs the person when it pauses or a node waits for an answer
   expect(needsYou(execution({}))).toBe(false);
   expect(needsYou(execution({ state: 'paused' }))).toBe(true);
   expect(needsYou(execution({ nodes: [{ node: 'code', state: 'needs_you' }] }))).toBe(true);
+});
+
+test('an arrow key goes to the nearest card in its direction', () => {
+  const [start, code, logic, report] = review.nodes as [
+    WorkflowNode,
+    WorkflowNode,
+    WorkflowNode,
+    WorkflowNode,
+  ];
+  expect(nodeToward(review.nodes, start, 'right')?.id).toBe('logic');
+  expect(nodeToward(review.nodes, logic, 'up')?.id).toBe('code');
+  expect(nodeToward(review.nodes, code, 'down')?.id).toBe('logic');
+  expect(nodeToward(review.nodes, logic, 'right')?.id).toBe('report');
+  expect(nodeToward(review.nodes, report, 'left')?.id).toBe('logic');
+  expect(nodeToward(review.nodes, start, 'left')).toBeUndefined();
+});
+
+test('only an output that goes to no node gets a stub, and its + adds a node after the card', () => {
+  expect([...openOutputs(review)]).toEqual(['report']);
+  const stub = stubOf({ x: 600, y: 140 });
+  expect(stub.end).toEqual({ x: 600 + NODE_W + 56, y: 140 + NODE_H / 2 });
+  expect(stub.next).toEqual({ x: 600 + NODE_W + 80, y: 140 + NODE_H / 2 });
+});
+
+test('each stage is a band under its column, and cards out of columns have no bands', () => {
+  const stages = [
+    { number: 1, label: 'Start', nodes: ['start'] },
+    { number: 2, label: '2 in parallel', nodes: ['code', 'logic'] },
+    { number: 3, label: 'Report', nodes: ['report'] },
+  ];
+  const shown = stageBands(stages, review.nodes, new Set(['logic']));
+  expect(shown?.bands.map((b) => [b.number, b.left, b.right, b.active])).toEqual([
+    [1, -24, NODE_W + 24, false],
+    [2, 276, 300 + NODE_W + 24, true],
+    [3, 576, 600 + NODE_W + 24, false],
+  ]);
+  expect(shown?.top).toBe(0 - 64);
+  expect(shown?.bottom).toBe(140 + NODE_H + 24);
+  // The report moved into the column of the reviews: the stages overlap, so no bands.
+  const moved = review.nodes.map((n) => (n.id === 'report' ? { ...n, x: 320 } : n));
+  expect(stageBands(stages, moved)).toBeNull();
+  // One stage alone is no order to show.
+  expect(stageBands(stages.slice(0, 1), review.nodes)).toBeNull();
 });

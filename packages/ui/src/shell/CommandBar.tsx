@@ -5,7 +5,8 @@
 // the line is empty. A first row without an
 // interaction (`error`, `rate_limited`, `turn_ended`) shows its pane and its state, and a click
 // shows the pane, in any tab. The line shows the handle of the pane only with `ui.show_handles`.
-// The controls are Buttons of shadcn/ui, the chords are key caps (`Cap.tsx`), and the count is a
+// Before the line, an exclamation mark with a count opens the warnings of the core in a dialog
+// (`WarningsButton.tsx`). The controls are Buttons of shadcn/ui, the chords are key caps (`Cap.tsx`), and the count is a
 // Badge.
 
 import { useApp } from '../app/context';
@@ -21,6 +22,7 @@ import { Cap } from './Cap';
 import { SearchIcon } from './icons';
 import { chordText } from './keys';
 import { Tip } from './Tip';
+import { WarningsButton } from './WarningsButton';
 
 /** The first wait of the attention line: a row of text that answers or shows its pane. */
 const TICKER_NEXT =
@@ -97,6 +99,8 @@ export function CommandBar(props: { actions: ActionContext; keymap: Keymap }) {
         </Button>
       </Tip>
       <div className="ticker" aria-label="Needs attention" role="status">
+        {/* The notes of the doctor: an exclamation mark that opens them in a dialog. */}
+        <WarningsButton />
         {/* The count is an amber pill, which flashes when it comes (`.badge`). */}
         {count > 0 ? (
           <Badge className="badge h-[22px] rounded-(--r-sm) border-0 bg-caution px-(--s2) py-0 text-[length:inherit] font-semibold text-on-signal">
@@ -127,7 +131,9 @@ export function CommandBar(props: { actions: ActionContext; keymap: Keymap }) {
             disabled={trouble.pane === null}
             onClick={() => {
               const pane = trouble.pane;
-              if (pane) showPane(transport, windowId, pane).catch(report);
+              if (!pane) return;
+              view.showPanes();
+              showPane(transport, windowId, pane).catch(report);
             }}
           >
             {handles ? <span className="handle">{lineHandle ?? '?'}</span> : null}

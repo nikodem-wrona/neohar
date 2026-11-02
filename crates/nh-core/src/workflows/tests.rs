@@ -153,6 +153,46 @@ fn nodes_start_by_column_then_from_top_to_bottom() {
 }
 
 #[test]
+fn the_stages_are_the_depths_with_their_nodes_from_top_to_bottom() {
+    let stages = graph::stages(&review());
+    let seen: Vec<(u32, &str, Vec<&str>)> = stages
+        .iter()
+        .map(|s| {
+            (
+                s.number,
+                s.label.as_str(),
+                s.nodes.iter().map(String::as_str).collect(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        seen,
+        [
+            (1, "Start", vec!["start"]),
+            (2, "3 in parallel", vec!["code", "logic", "security"]),
+            (3, "Report", vec!["report"]),
+        ]
+    );
+    // A node on a loop is in no stage, and an empty graph has none.
+    let mut looped = review();
+    for node in &mut looped.nodes {
+        if node.id == "code" {
+            node.inputs.push("report".to_owned());
+        }
+    }
+    let ids: Vec<String> = graph::stages(&looped)
+        .into_iter()
+        .flat_map(|s| s.nodes)
+        .collect();
+    assert!(!ids.contains(&"code".to_owned()) && !ids.contains(&"report".to_owned()));
+    let empty = WorkflowGraph {
+        name: "x".to_owned(),
+        nodes: Vec::new(),
+    };
+    assert!(graph::stages(&empty).is_empty());
+}
+
+#[test]
 fn tidy_up_puts_one_column_for_each_depth() {
     let mut graph = review();
     for node in &mut graph.nodes {

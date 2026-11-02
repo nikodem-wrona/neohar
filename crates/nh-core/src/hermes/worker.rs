@@ -6,7 +6,7 @@
 //! [`FAILURE_WINDOW`] it waits for a prompt or `hermes.retry`.
 
 use std::{
-    collections::{BTreeMap, HashMap, HashSet},
+    collections::{BTreeMap, HashMap, HashSet, VecDeque},
     path::PathBuf,
     sync::Arc,
     time::{Duration, Instant},
@@ -14,10 +14,11 @@ use std::{
 
 use nh_proto::api::{
     calls::hermes::HermesStart,
+    common::Urgency,
     envelope::ErrorCode,
     events::{EventPayload, HermesChatEvent},
     ids::ChatId,
-    model::{HermesAnswerState, HermesChatState, HermesChatValue, HermesChoice},
+    model::{HermesAnswerState, HermesChatState, HermesChatValue, HermesChoice, HermesQueued},
     projections::Projection,
     time::Timestamp,
 };
@@ -27,10 +28,16 @@ use tokio::sync::{mpsc, oneshot};
 
 use super::{
     conn::{Conn, Incoming, IncomingKind},
-    thread::{AnswerError, Thread},
+    images::Image,
+    thread::{AnswerError, SourceError, Thread, duration},
 };
 use crate::{
-    actor::ActorHandle, config::ConfigStore, error::RpcError, ids::new_ulid, persist::now_ms,
+    actor::ActorHandle,
+    config::ConfigStore,
+    error::RpcError,
+    host::{Host, HostNotification},
+    ids::new_ulid,
+    persist::now_ms,
     projection::ProjectionHub,
 };
 
@@ -50,10 +57,12 @@ const BACKOFF: [Duration; 3] = [
 
 /// A call for the worker.
 pub(crate) enum Request {
-    Start(HermesStart),
+    /// The images of the first prompt come resolved.
+    Start(HermesStart, Vec<Image>),
     Prompt {
         chat: ChatId,
         text: String,
+        images: Vec<Image>,
         input_id: u64,
     },
     Cancel(ChatId),
@@ -69,6 +78,15 @@ pub(crate) enum Request {
     },
     Retry(ChatId),
     Close(ChatId),
+    Unqueue {
+        chat: ChatId,
+        id: String,
+    },
+    /// The text to copy: the session id, or the Markdown of an item.
+    Copy {
+        chat: ChatId,
+        item: Option<String>,
+    },
 }
 
 pub(crate) type Reply = oneshot::Sender<Result<Value, RpcError>>;
@@ -86,6 +104,15 @@ enum Phase {
     Down,
     Initializing,
     Ready,
+}
+
+/// A prompt that waits: for the session to open, or for the end of the turn.
+struct Queued {
+    id: String,
+    text: String,
+    images: Vec<Image>,
+    /// The chat already shows the prompt: it went in while the session opened.
+    shown: bool,
 }
 
 struct Chat {
@@ -108,7 +135,10 @@ struct Chat {
     modes: Vec<HermesChoice>,
     context: Option<(u64, u64)>,
     error: Option<String>,
-    queued: Vec<String>,
+    queued: VecDeque<Queued>,
+    next_queued: u64,
+    /// When the turn that works started, if neohar sent its prompt.
+    turn_started: Option<i64>,
     inputs: HashSet<u64>,
     /// The answers by request, to answer a request again that a new connection repeats.
     answered: HashMap<String, String>,
@@ -135,7 +165,9 @@ impl Chat {
             modes: Vec::new(),
             context: None,
             error: None,
-            queued: Vec::new(),
+            queued: VecDeque::new(),
+            next_queued: 0,
+            turn_started: None,
             inputs: HashSet::new(),
             answered: HashMap::new(),
             thread: Thread::default(),
@@ -161,6 +193,21 @@ impl Chat {
 
     fn working(&self) -> bool {
         self.prompts > 0 || self.guessed
+    }
+
+    fn queue(&mut self, text: String, images: Vec<Image>, shown: bool) {
+        self.next_queued += 1;
+        self.queued.push_back(Queued {
+            id: self.next_queued.to_string(),
+            text,
+            images,
+            shown,
+        });
+    }
+
+    /// The title that the chat shows.
+    fn title(&self) -> String {
+        self.title.clone().unwrap_or_else(|| folder_name(&self.cwd))
     }
 
     fn row(&self) -> HermesChatRow {
@@ -189,6 +236,8 @@ pub(crate) struct Worker {
     retry_at: Option<Instant>,
     /// The process ended too often: wait for a person.
     stopped: bool,
+    /// The second of the last tick, for the countdown of the deadlines.
+    second: i64,
 }
 
 impl Worker {
@@ -213,6 +262,7 @@ impl Worker {
             failures: Vec::new(),
             retry_at: None,
             stopped: false,
+            second: 0,
         }
     }
 
@@ -266,12 +316,13 @@ impl Worker {
 
     async fn request(&mut self, request: Request) -> Result<Value, RpcError> {
         match request {
-            Request::Start(start) => self.start(start).await,
+            Request::Start(start, images) => self.start(start, images).await,
             Request::Prompt {
                 chat,
                 text,
+                images,
                 input_id,
-            } => self.prompt(chat, text, input_id).await,
+            } => self.prompt(chat, text, images, input_id).await,
             Request::Cancel(chat) => self.cancel(chat).await,
             Request::Answer {
                 chat,
@@ -285,6 +336,34 @@ impl Worker {
                 Ok(json!({}))
             }
             Request::Close(chat) => self.close(chat).await,
+            Request::Unqueue { chat, id } => {
+                let chat = self.chat_mut(chat)?;
+                let at = chat
+                    .queued
+                    .iter()
+                    .position(|queued| queued.id == id && !queued.shown)
+                    .ok_or_else(|| RpcError::new(ErrorCode::NotFound, "no such queued prompt"))?;
+                chat.queued.remove(at);
+                Ok(json!({}))
+            }
+            Request::Copy { chat, item } => {
+                let chat = self.chat(chat)?;
+                let text = match item {
+                    None => chat
+                        .session
+                        .clone()
+                        .ok_or_else(|| RpcError::new(ErrorCode::NotFound, "no session yet"))?,
+                    Some(item) => chat.thread.source(&item).map_err(|error| match error {
+                        SourceError::NoSuchItem => {
+                            RpcError::new(ErrorCode::NotFound, "no such item")
+                        }
+                        SourceError::NoText => {
+                            RpcError::invalid_params("only a prompt or an answer has text to copy")
+                        }
+                    })?,
+                };
+                Ok(Value::String(text))
+            }
         }
     }
 
@@ -300,7 +379,7 @@ impl Worker {
             .ok_or_else(|| RpcError::new(ErrorCode::NotFound, "no such chat"))
     }
 
-    async fn start(&mut self, start: HermesStart) -> Result<Value, RpcError> {
+    async fn start(&mut self, start: HermesStart, images: Vec<Image>) -> Result<Value, RpcError> {
         let cwd = PathBuf::from(&start.cwd);
         if !cwd.is_absolute() || !cwd.is_dir() {
             return Err(RpcError::invalid_params(format!(
@@ -317,11 +396,12 @@ impl Worker {
         });
         self.store(row, Some(event)).await?;
         self.chats.insert(id, chat);
-        if let Some(text) = start.prompt.filter(|t| !t.trim().is_empty())
+        let text = start.prompt.unwrap_or_default();
+        if (!text.trim().is_empty() || !images.is_empty())
             && let Some(chat) = self.chats.get_mut(&id)
         {
-            chat.thread.prompt(&text, now_ms());
-            chat.queued.push(text);
+            chat.thread.prompt(&text, hashes(&images), now_ms());
+            chat.queue(text, images, true);
         }
         self.wake().await;
         if self.phase == Phase::Ready {
@@ -331,8 +411,14 @@ impl Worker {
         Ok(json!({ "chat": id }))
     }
 
-    async fn prompt(&mut self, id: ChatId, text: String, input_id: u64) -> Result<Value, RpcError> {
-        if text.trim().is_empty() {
+    async fn prompt(
+        &mut self,
+        id: ChatId,
+        text: String,
+        images: Vec<Image>,
+        input_id: u64,
+    ) -> Result<Value, RpcError> {
+        if text.trim().is_empty() && images.is_empty() {
             return Err(RpcError::invalid_params("the prompt is empty"));
         }
         let chat = self.chat_mut(id)?;
@@ -340,32 +426,61 @@ impl Worker {
             return Ok(json!({}));
         }
         if chat.open {
-            chat.thread.prompt(&text, now_ms());
-            self.send_prompt(id, text).await;
+            // The prompt waits for the end of the turn: until then it can be taken back.
+            chat.queue(text, images, false);
+            self.flush(id).await;
         } else {
             // A resume starts the list again, so a session that is not open shows the prompt
-            // only while it waits (see `opened`).
-            if chat.session.is_none() || !chat.opening {
-                chat.thread.prompt(&text, now_ms());
+            // only while it waits (see `opened`). Only the first prompt shows: the others
+            // wait for the end of its turn.
+            let shown = chat.queued.is_empty() && (chat.session.is_none() || !chat.opening);
+            if shown {
+                chat.thread.prompt(&text, hashes(&images), now_ms());
             }
-            chat.queued.push(text);
+            chat.queue(text, images, shown);
             self.wake().await;
         }
         Ok(json!({}))
     }
 
-    async fn send_prompt(&mut self, id: ChatId, text: String) {
+    /// Sends the next prompt that waits, when the session is open and no turn works.
+    async fn flush(&mut self, id: ChatId) {
+        let Some(chat) = self.chats.get_mut(&id) else {
+            return;
+        };
+        if !chat.open || chat.working() {
+            return;
+        }
+        let Some(next) = chat.queued.pop_front() else {
+            return;
+        };
+        if !next.shown {
+            chat.thread
+                .prompt(&next.text, hashes(&next.images), now_ms());
+        }
+        self.send_prompt(id, next.text, &next.images).await;
+    }
+
+    async fn send_prompt(&mut self, id: ChatId, text: String, images: &[Image]) {
         let Some(session) = self.chats.get(&id).and_then(|c| c.session.clone()) else {
             return;
         };
+        let mut prompt = Vec::with_capacity(images.len() + 1);
+        if !text.trim().is_empty() {
+            prompt.push(json!({"type": "text", "text": text}));
+        }
+        prompt.extend(images.iter().map(Image::block));
         let params = json!({
             "sessionId": session,
-            "prompt": [{"type": "text", "text": text}],
+            "prompt": prompt,
         });
         match self.send_request("session/prompt", params).await {
             Some(rpc) => {
                 self.pending.insert(rpc, Pending::Prompt(id));
                 if let Some(chat) = self.chats.get_mut(&id) {
+                    if chat.prompts == 0 {
+                        chat.turn_started = Some(now_ms());
+                    }
                     chat.prompts += 1;
                     chat.thread.touch_last();
                 }
@@ -611,6 +726,7 @@ impl Worker {
         for chat in self.chats.values_mut() {
             let lost = chat.prompts > 0;
             chat.prompts = 0;
+            chat.turn_started = None;
             chat.guessed = false;
             chat.thread.end_approvals(HermesAnswerState::Gone);
             if lost {
@@ -770,19 +886,62 @@ impl Worker {
             }
             return;
         };
+        let open_before = chat.thread.first_open_approval();
         let request = chat.thread.approval(rpc, &params, now, now + timeout);
         // A request that a new connection repeats, after an answer of the person.
         if let Some(option) = chat.answered.get(&request).cloned()
             && let Ok((rpc, option)) = chat.thread.answer(&request, &option)
-            && let Some(conn) = self.conn.as_mut()
         {
-            let _ = conn
-                .respond(
-                    rpc,
-                    json!({"outcome": {"outcome": "selected", "optionId": option}}),
-                )
-                .await;
+            if let Some(conn) = self.conn.as_mut() {
+                let _ = conn
+                    .respond(
+                        rpc,
+                        json!({"outcome": {"outcome": "selected", "optionId": option}}),
+                    )
+                    .await;
+            }
+            return;
         }
+        // A request that a new connection repeats while it is open notified already.
+        if open_before.as_deref() != Some(request.as_str()) {
+            let title = params
+                .get("toolCall")
+                .and_then(|call| call.get("title"))
+                .and_then(Value::as_str)
+                .unwrap_or("Hermes asks for an approval.")
+                .to_owned();
+            let chat_title = chat.title();
+            self.notify(&chat_title, title, Urgency::High, false);
+        }
+    }
+
+    /// Shows a notification when no window of a desktop client has the focus. The setting
+    /// `agents.turn_end_notice` turns off the one of a turn end.
+    fn notify(&self, chat_title: &str, body: String, urgency: Urgency, turn_end: bool) {
+        if turn_end && !self.config.config().agents.turn_end_notice {
+            return;
+        }
+        let notification = HostNotification {
+            title: format!("Hermes: {chat_title}"),
+            body,
+            urgency,
+            interaction: None,
+            pane: None,
+            actions: Vec::new(),
+        };
+        let actor = self.actor.clone();
+        tokio::spawn(async move {
+            let _ = actor
+                .update(move |parts| {
+                    if parts.state.focus.desk_focused() {
+                        return;
+                    }
+                    if let Some(host) = parts.state.host.as_ref() {
+                        host.notify(notification);
+                    }
+                })
+                .await;
+        });
     }
 
     async fn response(&mut self, id: &Value, message: &Value) {
@@ -817,15 +976,35 @@ impl Worker {
                 chat.prompts = chat.prompts.saturating_sub(1);
                 chat.guessed = false;
                 chat.settle_at = None;
+                let started = chat.turn_started.take();
                 let at = now_ms();
+                let mut ended = false;
                 if let Some(error) = error {
                     chat.thread.notice(&format!("Hermes: {error}"), at);
                 } else if result.get("stopReason").and_then(Value::as_str) == Some("cancelled") {
                     chat.thread.notice("The turn was stopped.", at);
+                } else {
+                    if let Some(started) = started {
+                        let text = format!("Worked for {}", duration(at - started));
+                        chat.thread.turn_end(&text, at);
+                    }
+                    ended = true;
                 }
                 if chat.prompts == 0 {
                     chat.thread.end_turn();
+                } else {
+                    chat.turn_started = Some(at);
                 }
+                if ended {
+                    let chat_title = chat.title();
+                    self.notify(
+                        &chat_title,
+                        "The turn ended.".to_owned(),
+                        Urgency::Low,
+                        true,
+                    );
+                }
+                self.flush(id).await;
             }
         }
     }
@@ -873,30 +1052,40 @@ impl Worker {
             chat.guessed = true;
             chat.agent_wrote = false;
         }
-        let queued = std::mem::take(&mut chat.queued);
         if resumed {
-            // The resume started the list again: the prompts that wait show after the history.
-            for text in &queued {
-                chat.thread.prompt(text, now_ms());
+            // The resume started the list again: the prompt that shows comes after the history.
+            let at = now_ms();
+            for queued in chat.queued.iter().filter(|queued| queued.shown) {
+                chat.thread.prompt(&queued.text, hashes(&queued.images), at);
             }
         } else {
             self.store_detached(id).await;
         }
-        for text in queued {
-            self.send_prompt(id, text).await;
-        }
+        // The first prompt goes; the others wait for the end of its turn.
+        self.flush(id).await;
     }
 
     async fn tick(&mut self) {
         let now = Instant::now();
         let at = now_ms();
+        let second = at / 1000;
+        let new_second = second != self.second;
+        self.second = second;
+        let mut settled = Vec::new();
         for chat in self.chats.values_mut() {
             chat.thread.expire(at);
+            if new_second {
+                chat.thread.touch_open_approvals();
+            }
             if chat.guessed && chat.settle_at.is_some_and(|settle| settle <= now) {
                 chat.guessed = false;
                 chat.settle_at = None;
                 chat.thread.end_turn();
+                settled.push(chat.id);
             }
+        }
+        for id in settled {
+            self.flush(id).await;
         }
         if !self.stopped
             && !self.chats.is_empty()
@@ -912,9 +1101,18 @@ impl Worker {
 
     fn value(&self, chat: &Chat) -> HermesChatValue {
         let now = now_ms();
+        let files = chat.thread.files(&chat.cwd);
+        let turn_text = if chat.prompts > 0 {
+            Some(chat.turn_started.map_or_else(
+                || "Working".to_owned(),
+                |started| format!("Working for {}", duration(now - started)),
+            ))
+        } else {
+            chat.guessed.then(|| "Working".to_owned())
+        };
         HermesChatValue {
             id: chat.id,
-            title: chat.title.clone().unwrap_or_else(|| folder_name(&chat.cwd)),
+            title: chat.title(),
             cwd: chat.cwd.clone(),
             session: chat.session.clone(),
             state: chat.state(self.phase),
@@ -927,6 +1125,28 @@ impl Worker {
                 .context
                 .map(|(used, size)| format!("{} of {} tokens", kilo(used), kilo(size))),
             pending: chat.thread.open_approvals(),
+            approval: chat.thread.first_open_approval(),
+            context_percent: chat.context.map(|(used, size)| {
+                u8::try_from((used.saturating_mul(100) / size.max(1)).min(100)).unwrap_or(100)
+            }),
+            turn_text,
+            queued: chat
+                .queued
+                .iter()
+                .filter(|queued| !queued.shown)
+                .map(|queued| HermesQueued {
+                    id: queued.id.clone(),
+                    text: queued.text.clone(),
+                    images: hashes(&queued.images),
+                })
+                .collect(),
+            files_text: match files.len() {
+                0 => None,
+                1 => Some("1 file changed".to_owned()),
+                n => Some(format!("{n} files changed")),
+            },
+            files,
+            folder: folder_name(&chat.cwd),
             error: if self.stopped {
                 chat.error
                     .as_ref()
@@ -957,8 +1177,9 @@ impl Worker {
     }
 
     fn publish_order(&self) {
-        let keys: Vec<String> = self.chats.keys().rev().map(ToString::to_string).collect();
-        self.hub.set_order(Projection::HermesChats, &keys);
+        let newest: Vec<&Chat> = self.chats.values().rev().collect();
+        self.hub
+            .set_order(Projection::HermesChats, &chat_order(&newest));
     }
 
     /// Publishes what changed. The hub compares the values, so a row that did not change makes
@@ -973,8 +1194,8 @@ impl Worker {
             if !chat.thread.has_changes() {
                 continue;
             }
-            let streaming = chat.working();
-            let changes = chat.thread.take_changes(streaming);
+            let working = chat.working();
+            let changes = chat.thread.take_changes(working, now_ms());
             let projection = Projection::HermesChat(id);
             for key in &changes.removed {
                 self.hub.remove(projection, key);
@@ -991,8 +1212,32 @@ impl Worker {
     }
 }
 
-fn choices(list: Option<&Value>, id_key: &str) -> Vec<HermesChoice> {
-    list.and_then(Value::as_array)
+/// The keys of the chats, newest first, with the chats of one folder together. The folder of
+/// the newest chat comes first.
+fn chat_order(newest: &[&Chat]) -> Vec<String> {
+    let mut folders: Vec<&str> = Vec::new();
+    for chat in newest {
+        if !folders.contains(&chat.cwd.as_str()) {
+            folders.push(&chat.cwd);
+        }
+    }
+    folders
+        .iter()
+        .flat_map(|folder| {
+            newest
+                .iter()
+                .filter(move |chat| chat.cwd == *folder)
+                .map(|chat| chat.id.to_string())
+        })
+        .collect()
+}
+
+/// The choices of a session. Hermes names a model "provider · model": the provider is its
+/// group and the model its short name. The choices of one group come together, in the order
+/// of their first choice.
+pub(super) fn choices(list: Option<&Value>, id_key: &str) -> Vec<HermesChoice> {
+    let all: Vec<HermesChoice> = list
+        .and_then(Value::as_array)
         .map(|list| {
             list.iter()
                 .filter_map(|choice| {
@@ -1002,11 +1247,38 @@ fn choices(list: Option<&Value>, id_key: &str) -> Vec<HermesChoice> {
                         .and_then(Value::as_str)
                         .unwrap_or(&id)
                         .to_owned();
-                    Some(HermesChoice { id, name })
+                    let (group, short) = match name.split_once(" · ") {
+                        Some((group, short)) if !group.is_empty() && !short.is_empty() => {
+                            (Some(group.to_owned()), Some(short.to_owned()))
+                        }
+                        _ => (None, None),
+                    };
+                    Some(HermesChoice {
+                        id,
+                        name,
+                        short,
+                        group,
+                    })
                 })
                 .collect()
         })
-        .unwrap_or_default()
+        .unwrap_or_default();
+    let mut groups: Vec<Option<String>> = Vec::new();
+    for choice in &all {
+        if !groups.contains(&choice.group) {
+            groups.push(choice.group.clone());
+        }
+    }
+    groups
+        .iter()
+        .flat_map(|group| all.iter().filter(move |choice| choice.group == *group))
+        .cloned()
+        .collect()
+}
+
+/// The blob hashes of images, for the items and the queue.
+fn hashes(images: &[Image]) -> Vec<String> {
+    images.iter().map(|image| image.hash.clone()).collect()
 }
 
 fn folder_name(cwd: &str) -> String {

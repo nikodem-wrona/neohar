@@ -18,14 +18,15 @@ Chats with Hermes Agent, as the Hermes view shows them
 Usage: nh hermes [OPTIONS] <COMMAND>
 
 Commands:
-  check   Check that Hermes Agent runs here, and read its approvals.mode
-  start   Start a chat with Hermes in a folder (an absolute path)
-  prompt  Send a prompt to a chat; during a turn it waits for the end of the turn
-  cancel  Stop the turn of a chat
-  answer  Answer an approval of a chat with one of its options
-  set     Change the model or the mode of a chat
-  retry   Start hermes acp again for a chat that is disconnected
-  close   Close a chat; the session stays in Hermes
+  check    Check that Hermes Agent runs here, and read its approvals.mode
+  start    Start a chat with Hermes in a folder (an absolute path)
+  prompt   Send a prompt to a chat; during a turn it waits for the end of the turn
+  cancel   Stop the turn of a chat
+  answer   Answer an approval of a chat with one of its options
+  set      Change the model or the mode of a chat
+  retry    Start hermes acp again for a chat that is disconnected
+  close    Close a chat; the session stays in Hermes
+  unqueue  Take back a prompt that waits for the end of the turn
 
 Options:
       --session <NAME>     The session to talk to. The default is $NEOHAR_SESSION, or `default`
@@ -73,6 +74,7 @@ Arguments:
 Options:
       --prompt <TEXT>      The first prompt.
       --session <NAME>     The session to talk to. The default is $NEOHAR_SESSION, or `default`
+      --image <PATH>       An image to send with the prompt: PNG, JPEG, GIF or WebP. Give it again for more
       --socket <PATH>      The API socket to use. It wins over --session and $NEOHAR_SOCKET
       --machine <LABEL>    Run the command on this machine of config.toml, over ssh. A handle such as studio/w3:p5 does the same
       --json               Print JSON. This is the default when stdout is not a terminal
@@ -89,15 +91,16 @@ Send a prompt to a chat; during a turn it waits for the end of the turn
 ```text
 Send a prompt to a chat; during a turn it waits for the end of the turn
 
-Usage: nh hermes prompt [OPTIONS] <CHAT> <TEXT>
+Usage: nh hermes prompt [OPTIONS] <CHAT> [TEXT]
 
 Arguments:
   <CHAT>  The ULID of a hermes chat, as 26 characters.
-  <TEXT>  
+  [TEXT]  The text. It can be empty when the prompt has images.
 
 Options:
       --input-id <NUMBER>  A second call with the same id sends nothing.
       --session <NAME>     The session to talk to. The default is $NEOHAR_SESSION, or `default`
+      --image <PATH>       An image to send with the prompt: PNG, JPEG, GIF or WebP. Give it again for more
       --socket <PATH>      The API socket to use. It wins over --session and $NEOHAR_SOCKET
       --machine <LABEL>    Run the command on this machine of config.toml, over ssh. A handle such as studio/w3:p5 does the same
       --json               Print JSON. This is the default when stdout is not a terminal
@@ -214,6 +217,30 @@ Usage: nh hermes close [OPTIONS] <CHAT>
 
 Arguments:
   <CHAT>  The ULID of a hermes chat, as 26 characters.
+
+Options:
+      --session <NAME>     The session to talk to. The default is $NEOHAR_SESSION, or `default`
+      --socket <PATH>      The API socket to use. It wins over --session and $NEOHAR_SOCKET
+      --machine <LABEL>    Run the command on this machine of config.toml, over ssh. A handle such as studio/w3:p5 does the same
+      --json               Print JSON. This is the default when stdout is not a terminal
+      --timeout <SECONDS>  How long to wait for the core to answer, in seconds [default: 30]
+  -h, --help               Print help
+```
+
+## `nh hermes unqueue` {#hermes-unqueue}
+
+Take back a prompt that waits for the end of the turn
+
+**API method:** [`hermes.unqueue`](/docs/reference/api/methods/hermes#hermes-unqueue)
+
+```text
+Take back a prompt that waits for the end of the turn
+
+Usage: nh hermes unqueue [OPTIONS] <CHAT> <ID>
+
+Arguments:
+  <CHAT>  The ULID of a hermes chat, as 26 characters.
+  <ID>    The `id` of an entry of `queued`.
 
 Options:
       --session <NAME>     The session to talk to. The default is $NEOHAR_SESSION, or `default`

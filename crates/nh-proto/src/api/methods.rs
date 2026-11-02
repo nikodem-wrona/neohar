@@ -277,6 +277,8 @@ impl Method {
                 | Self::HermesAnswer
                 | Self::HermesSet
                 | Self::HermesRetry
+                | Self::HermesUnqueue
+                | Self::HermesCopy
                 | Self::EventsSubscribe
                 | Self::EventsUnsubscribe
                 | Self::ProjectionSubscribe
@@ -544,6 +546,8 @@ methods! {
     HermesSet "hermes.set" BOTH (HermesSet) -> Empty;
     HermesRetry "hermes.retry" BOTH (HermesChatRef) -> Empty;
     HermesClose "hermes.close" BOTH (HermesChatRef) -> Empty;
+    HermesUnqueue "hermes.unqueue" BOTH (HermesUnqueue) -> Empty;
+    HermesCopy "hermes.copy" UI (HermesCopy) -> CopyResult;
 
     // events and projections
     EventsSubscribe "events.subscribe" CLI (EventsSubscribe) -> EventsSubscribed;
@@ -796,6 +800,7 @@ mod tests {
                 "hermes",
                 &[
                     "check", "start", "prompt", "cancel", "answer", "set", "retry", "close",
+                    "unqueue", "copy",
                 ],
             ),
             ("events", &["subscribe", "unsubscribe"]),

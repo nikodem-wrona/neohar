@@ -1,18 +1,17 @@
 // The Hermes view: chats with Hermes Agent, as a full view in the middle of the window, as the
-// Git view is. The left column lists the open chats; the middle shows the items of one chat and a
-// field for the next prompt.
+// Git view is. The left column lists the open chats by folder; the middle shows one chat, or the
+// field of a new chat.
 //
 // The core runs `hermes acp` and owns everything: `hermes_chats` has the chats with their state,
 // and `hermes_chat:<chat>` the items of one chat as sanitized HTML, in their order. The view sends
 // `hermes.*` calls and draws what comes back. Hermes keeps running a turn when the window or the
 // app closes.
 
-import type { HermesChatValue, HermesItem, HermesItemBody } from '@neohar/transport';
-import { RpcError } from '@neohar/transport';
-import { type KeyboardEvent, useEffect, useRef, useState } from 'react';
+import type { HermesChatValue, HermesStatus } from '@neohar/transport';
+import { FolderOpen, SquarePen, X } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import { useApp } from '../app/context';
 import { useLayer } from '../app/layer';
-import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
 import { ScrollArea } from '../components/ui/scroll-area';
 import {
@@ -22,68 +21,46 @@ import {
   SelectTrigger,
   SelectValue,
 } from '../components/ui/select';
-import { Textarea } from '../components/ui/textarea';
 import { windowFolder } from '../files/folder';
 import { useRows } from '../lib/hooks';
 import { cn } from '../lib/utils';
-import { Diff } from '../rich/Diff';
-import { RichHtml } from '../rich/RichHtml';
+import { Tip } from '../shell/Tip';
 import { useProjectionStore } from '../stores';
-import { answerLine, composer, folderName, stateOf, type Tone, toolMark } from './model';
+import { ChatPane } from './ChatPane';
+import { useAttachments } from './attach';
+import { Composer } from './Composer';
+import { message } from './Items';
+import { folderChoices, listRows, stateOf } from './model';
 
-const BADGE: Record<Tone, 'ok' | 'warn' | 'error' | 'muted'> = {
-  live: 'ok',
-  caution: 'warn',
-  danger: 'error',
-  dim: 'muted',
-};
-
-const TONE_TEXT: Record<Tone, string> = {
-  live: 'text-live',
-  caution: 'text-caution',
-  danger: 'text-destructive',
-  dim: 'text-muted-foreground',
-};
-
-function message(failure: unknown): string {
-  return failure instanceof RpcError ? failure.message : String(failure);
-}
+/** The draft of a new chat, in place of a chat id. */
+const NEW = 'new';
 
 export function HermesView() {
   const { stores, transport, windowId, view } = useApp();
   const chats = useRows(useProjectionStore(transport, 'hermes_chats'));
   const [selected, setSelected] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [warning, setWarning] = useState<string | null>(null);
+  const [status, setStatus] = useState<HermesStatus | null>(null);
+  const [checkError, setCheckError] = useState<string | null>(null);
+  // The chat that the field of a new chat started, until `hermes_chats` has it.
+  const [started, setStarted] = useState<string | null>(null);
   const root = useRef<HTMLElement>(null);
-  const shown = chats.find((chat) => chat.id === selected) ?? chats[0];
+  const found = chats.find((chat) => chat.id === selected);
+  const shown =
+    selected === NEW || (selected !== null && selected === started && !found)
+      ? undefined
+      : (found ?? chats[0]);
 
   useEffect(() => {
     root.current?.focus();
     transport
       .call('hermes.check', {})
-      .then((status) => {
-        if (!status.ok) setWarning(status.message ?? 'Hermes is not ready.');
-        else if (status.approvals_mode && status.approvals_mode !== 'manual')
-          setWarning(
-            `Hermes has approvals.mode: ${status.approvals_mode}, so its shell commands do not ask here. File edits ask.`,
-          );
-      })
-      .catch((failure) => setWarning(message(failure)));
+      .then(setStatus)
+      .catch((failure) => setCheckError(message(failure)));
   }, [transport]);
 
-  const start = (): void => {
-    const cwd = windowFolder(stores, windowId);
-    if (!cwd) {
-      setError('This window has no folder. Open a pane in a folder first.');
-      return;
-    }
-    setError(null);
-    transport
-      .call('hermes.start', { cwd })
-      .then((started) => setSelected(started.chat))
-      .catch((failure) => setError(message(failure)));
-  };
+  // Hermes cannot run here: the view says why, above everything.
+  const problem =
+    checkError ?? (status && !status.ok ? (status.message ?? 'Hermes is not ready.') : null);
 
   return (
     <section
@@ -95,42 +72,56 @@ export function HermesView() {
         if (event.key === 'Escape' && event.target === event.currentTarget) view.closeHermes();
       }}
     >
-      <header className="wf-bar">
-        <span className="font-semibold">Hermes</span>
-        <span className="wf-spacer" />
-        <Button size="xs" onClick={start} title="A new chat in the folder of the window">
-          New chat
-        </Button>
-      </header>
-      {warning ? <p className="hm-banner">{warning}</p> : null}
-      {error ? (
+      {problem ? (
         <p className="hm-banner hm-danger" role="alert">
-          {error}
+          {problem}
         </p>
       ) : null}
       <div className="hm-body">
-        <nav className="wf-side" aria-label="Chats">
+        <nav className="hm-side" aria-label="Chats">
+          <div className="hm-side-head">
+            <span className="hm-side-title">Hermes</span>
+            <Tip text="New chat">
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label="New chat"
+                aria-pressed={selected === NEW || chats.length === 0}
+                onClick={() => setSelected(NEW)}
+              >
+                <SquarePen />
+              </Button>
+            </Tip>
+          </div>
           <ScrollArea className="min-h-0 flex-1">
-            {chats.length === 0 ? (
-              <p className="wf-empty wf-muted">No chat. New chat starts one in this folder.</p>
-            ) : (
-              <ul className="wf-list">
-                {chats.map((chat) => (
+            <ul className="hm-list">
+              {listRows(chats).map((row) =>
+                row.kind === 'folder' ? (
+                  <li key={`folder:${row.cwd}`} className="hm-folder" title={row.cwd}>
+                    {row.folder}
+                  </li>
+                ) : (
                   <ChatRow
-                    key={chat.id}
-                    chat={chat}
-                    selected={chat.id === shown?.id}
-                    onSelect={() => setSelected(chat.id)}
+                    key={row.chat.id}
+                    chat={row.chat}
+                    selected={row.chat.id === shown?.id}
+                    onSelect={() => setSelected(row.chat.id)}
                   />
-                ))}
-              </ul>
-            )}
+                ),
+              )}
+            </ul>
           </ScrollArea>
         </nav>
         {shown ? (
-          <ChatPane key={shown.id} chat={shown} />
+          <ChatPane key={shown.id} chat={shown} status={status} />
         ) : (
-          <p className="git-empty git-center">Start a chat with Hermes Agent.</p>
+          <NewChat
+            folders={folderChoices(windowFolder(stores, windowId) ?? null, chats)}
+            onStarted={(chat) => {
+              setStarted(chat);
+              setSelected(chat);
+            }}
+          />
         )}
       </div>
     </section>
@@ -138,335 +129,128 @@ export function HermesView() {
 }
 
 function ChatRow(props: { chat: HermesChatValue; selected: boolean; onSelect: () => void }) {
+  const { transport, report } = useApp();
   const state = stateOf(props.chat);
   return (
-    <li>
+    <li className={cn('hm-row', props.selected && 'selected')}>
       <button
         type="button"
-        className={cn('wf-list-item', props.selected && 'selected')}
+        className="hm-row-main"
         aria-current={props.selected ? 'true' : undefined}
+        title={props.chat.cwd}
         onClick={props.onSelect}
       >
-        <span className="wf-list-name" title={props.chat.cwd}>
-          {props.chat.title}
+        <span className="hm-row-title">{props.chat.title}</span>
+        <span className="hm-row-meta">
+          {state.code !== 'IDLE' ? (
+            <span className="agent-code" data-code={state.code} aria-label={state.label}>
+              {state.code === 'WAIT' && (props.chat.pending ?? 0) > 1
+                ? `WAIT ${props.chat.pending}`
+                : state.code}
+            </span>
+          ) : null}
+          <span>{props.chat.time_text}</span>
         </span>
-        <Badge variant={BADGE[state.tone]}>{state.label}</Badge>
       </button>
+      <Tip text={'Close the chat\nThe session stays in Hermes.'}>
+        <Button
+          variant="ghost"
+          size="icon-xs"
+          className="hm-row-close"
+          aria-label={`Close ${props.chat.title}`}
+          onClick={() => {
+            transport.call('hermes.close', { chat: props.chat.id }).catch(report);
+          }}
+        >
+          <X />
+        </Button>
+      </Tip>
     </li>
   );
 }
 
-function ChatPane(props: { chat: HermesChatValue }) {
-  const { chat } = props;
-  const { transport, report } = useApp();
-  const items = useRows(useProjectionStore(transport, `hermes_chat:${chat.id}`));
-  const end = useRef<HTMLDivElement>(null);
-  const last = items.at(-1);
-
-  // The newest item shows, as in a chat.
-  useEffect(() => {
-    end.current?.scrollIntoView({ block: 'end' });
-  }, [items.length, last]);
-
-  const state = stateOf(chat);
-  return (
-    <div className="hm-chat">
-      <header className="hm-chat-head">
-        <div className="min-w-0 flex-1">
-          <div className="truncate font-semibold">{chat.title}</div>
-          <div className="wf-muted truncate text-xs" title={chat.cwd}>
-            {folderName(chat.cwd)} · {chat.time_text}
-            {chat.context_text ? ` · ${chat.context_text}` : ''}
-          </div>
-        </div>
-        <Badge variant={BADGE[state.tone]}>{state.label}</Badge>
-        <Choice
-          label="Model"
-          value={chat.model ?? undefined}
-          choices={chat.models ?? []}
-          onPick={(model) => {
-            transport.call('hermes.set', { chat: chat.id, model }).catch(report);
-          }}
-        />
-        <Choice
-          label="Mode"
-          value={chat.mode ?? undefined}
-          choices={chat.modes ?? []}
-          onPick={(mode) => {
-            transport.call('hermes.set', { chat: chat.id, mode }).catch(report);
-          }}
-        />
-        <Button
-          variant="ghost"
-          size="xs"
-          className="text-muted-foreground"
-          title="Close the chat. The session stays in Hermes."
-          onClick={() => {
-            transport.call('hermes.close', { chat: chat.id }).catch(report);
-          }}
-        >
-          Close
-        </Button>
-      </header>
-      {chat.error ? (
-        <div className="hm-banner hm-danger" role="alert">
-          <span className="flex-1">{chat.error}</span>
-          <Button
-            size="xs"
-            variant="outline"
-            onClick={() => {
-              transport.call('hermes.retry', { chat: chat.id }).catch(report);
-            }}
-          >
-            Retry
-          </Button>
-        </div>
-      ) : null}
-      <ScrollArea className="min-h-0 flex-1">
-        <ol className="hm-items" aria-label="Messages">
-          {items.map((item) => (
-            <Item key={item.id} chat={chat.id} item={item} />
-          ))}
-        </ol>
-        <div ref={end} />
-      </ScrollArea>
-      <Composer chat={chat} />
-    </div>
-  );
-}
-
-function Choice(props: {
-  label: string;
-  value: string | undefined;
-  choices: { id: string; name: string }[];
-  onPick: (id: string) => void;
+/**
+ * The field of a new chat. The first prompt starts the chat in the folder that the picker shows:
+ * the folder of the window, or the folder of an open chat.
+ */
+function NewChat(props: {
+  folders: { cwd: string; name: string }[];
+  onStarted: (chat: string) => void;
 }) {
+  const { transport, report } = useApp();
+  const [text, setText] = useState('');
+  const { attachments, add, remove } = useAttachments(transport, report);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [picked, setPicked] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   useLayer(open);
-  if (props.choices.length === 0) return null;
-  return (
-    <Select
-      {...(props.value ? { value: props.value } : {})}
-      open={open}
-      onOpenChange={setOpen}
-      onValueChange={props.onPick}
-    >
-      <SelectTrigger size="sm" className="h-7 max-w-[24ch]" aria-label={props.label}>
-        <SelectValue placeholder={props.label} />
-      </SelectTrigger>
-      <SelectContent>
-        {props.choices.map((choice) => (
-          <SelectItem key={choice.id} value={choice.id}>
-            {choice.name}
-          </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
-  );
-}
+  const folder = props.folders.find((f) => f.cwd === picked) ?? props.folders[0];
 
-function Item(props: { chat: string; item: HermesItem }) {
-  const body = props.item.body;
-  return <li className={cn('hm-item', `hm-item-${body.type}`)}>{itemBody(props.chat, body)}</li>;
-}
-
-function itemBody(chat: string, body: HermesItemBody) {
-  switch (body.type) {
-    case 'prompt':
-      return (
-        <div className="hm-prompt-text">
-          <RichHtml html={body.markdown.html} />
-        </div>
-      );
-    case 'assistant':
-      return (
-        <div className={cn(body.streaming && 'hm-streaming')}>
-          <RichHtml html={body.markdown.html} />
-        </div>
-      );
-    case 'thought':
-      return (
-        <details className="hm-details">
-          <summary className="wf-muted">Thinking</summary>
-          <RichHtml html={body.markdown.html} />
-        </details>
-      );
-    case 'tool': {
-      const mark = toolMark(body.status);
-      const line = (
-        <>
-          <span className={cn('hm-mark', TONE_TEXT[mark.tone])} aria-label={body.status}>
-            {mark.mark}
-          </span>
-          <span className="truncate">{body.title}</span>
-        </>
-      );
-      if (!body.output && !body.diff) return <div className="hm-tool-line">{line}</div>;
-      return (
-        <details className="hm-details">
-          <summary className="hm-tool-line">{line}</summary>
-          {body.diff ? <Diff value={body.diff} /> : null}
-          {body.output ? <RichHtml html={body.output.html} /> : null}
-        </details>
-      );
-    }
-    case 'plan':
-      return (
-        <ul className="hm-plan" aria-label="Plan">
-          {body.entries.map((entry, at) => (
-            // The steps of a plan do not move: their place is their key.
-            <li key={at} className={cn(entry.status === 'completed' && 'hm-plan-done')}>
-              <span className="hm-mark" aria-hidden="true">
-                {entry.status === 'completed' ? '☑' : entry.status === 'in_progress' ? '◐' : '☐'}
-              </span>
-              {entry.text}
-            </li>
-          ))}
-        </ul>
-      );
-    case 'approval':
-      return <Approval chat={chat} body={body} />;
-    case 'notice':
-      return <p className="wf-muted">{body.text}</p>;
-  }
-}
-
-function Approval(props: { chat: string; body: Extract<HermesItemBody, { type: 'approval' }> }) {
-  const { transport } = useApp();
-  const { body } = props;
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const after = answerLine(body.state, body.answer ?? undefined);
-  return (
-    <div
-      className={cn('hm-approval', body.state !== 'open' && 'hm-approval-closed')}
-      role="group"
-      aria-label="Approval"
-    >
-      <div className="font-semibold">{body.title}</div>
-      {body.detail ? <RichHtml html={body.detail.html} /> : null}
-      {body.diff ? <Diff value={body.diff} /> : null}
-      {after ? (
-        <p className="wf-muted">{after}</p>
-      ) : (
-        <div className="flex flex-wrap gap-(--s1)">
-          {body.options.map((option) => (
-            <Button
-              key={option.id}
-              size="sm"
-              variant={option.allow ? 'default' : 'outline'}
-              disabled={busy}
-              onClick={() => {
-                setBusy(true);
-                setError(null);
-                transport
-                  .call('hermes.answer', {
-                    chat: props.chat,
-                    request: body.request,
-                    option: option.id,
-                  })
-                  .catch((failure) => setError(message(failure)))
-                  .finally(() => setBusy(false));
-              }}
-            >
-              {option.label}
-            </Button>
-          ))}
-        </div>
-      )}
-      {error ? (
-        <p className="card-error" role="alert">
-          {error}
-        </p>
-      ) : null}
-    </div>
-  );
-}
-
-function Composer(props: { chat: HermesChatValue }) {
-  const { transport, report, input } = useApp();
-  const [text, setText] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  // The id of the text that waits to go. A second try of the same text keeps it, so the core
-  // sends it once.
-  const pending = useRef<number | null>(null);
-  const can = composer(props.chat);
-  const field = `hermes-${props.chat.id}`;
-
-  const send = async (): Promise<void> => {
-    const value = text;
-    if (busy || value.trim() === '') return;
+  const send = (): void => {
+    if (!folder || busy || (text.trim() === '' && attachments.length === 0)) return;
     setBusy(true);
     setError(null);
-    pending.current ??= input.nextId();
-    try {
-      await transport.call('hermes.prompt', {
-        chat: props.chat.id,
-        text: value,
-        input_id: pending.current,
+    transport
+      .call('hermes.start', {
+        cwd: folder.cwd,
+        prompt: text,
+        images: attachments.map((attachment) => attachment.image),
+      })
+      .then((started) => props.onStarted(started.chat))
+      .catch((failure) => {
+        setError(message(failure));
+        setBusy(false);
       });
-      pending.current = null;
-      setText('');
-    } catch (failure) {
-      setError(message(failure));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const onKey = (event: KeyboardEvent<HTMLTextAreaElement>): void => {
-    event.stopPropagation();
-    if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
-      event.preventDefault();
-      send().catch(report);
-    } else if (event.key === 'Escape' && can.stop && text === '') {
-      transport.call('hermes.cancel', { chat: props.chat.id }).catch(report);
-    }
   };
 
   return (
-    <form
-      className="hm-composer"
-      aria-label="Prompt"
-      onSubmit={(event) => {
-        event.preventDefault();
-        send().catch(report);
-      }}
-    >
-      <label className="sr-only" htmlFor={field}>
-        Prompt for Hermes
-      </label>
-      <Textarea
-        id={field}
-        className="min-h-(--control) bg-background text-base md:text-sm"
-        rows={3}
-        placeholder="Ask Hermes. Enter sends, Shift+Enter makes a new line."
-        value={text}
-        onKeyDown={onKey}
-        onChange={(event) => {
-          setText(event.currentTarget.value);
-          pending.current = null;
-        }}
-      />
-      <div className="flex items-center gap-(--s1)">
-        <span className="wf-muted flex-1 text-xs">{error ?? can.note ?? ''}</span>
-        {can.stop ? (
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            onClick={() => {
-              transport.call('hermes.cancel', { chat: props.chat.id }).catch(report);
-            }}
-          >
-            Stop
-          </Button>
+    <div className="hm-chat hm-new">
+      <div className="hm-column hm-new-column">
+        <h2 className="hm-new-title">New chat</h2>
+        {folder ? (
+          <div className="hm-new-folder">
+            <span>Hermes works in</span>
+            <Select value={folder.cwd} open={open} onOpenChange={setOpen} onValueChange={setPicked}>
+              <SelectTrigger
+                size="sm"
+                className="hm-folder-pick border-transparent px-2 text-foreground shadow-none data-[size=sm]:h-7 dark:bg-transparent dark:hover:bg-(--bg-hover)"
+                aria-label="Folder of the chat"
+                title={folder.cwd}
+              >
+                <FolderOpen />
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent position="popper" align="start">
+                {props.folders.map((choice) => (
+                  <SelectItem key={choice.cwd} value={choice.cwd} title={choice.cwd}>
+                    {choice.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        ) : (
+          <p className="hm-new-folder">
+            This window has no folder. Open a pane in a folder, and Hermes works there.
+          </p>
+        )}
+        {folder ? (
+          <Composer
+            id="hermes-new"
+            value={text}
+            onChange={setText}
+            onSend={send}
+            attachments={attachments}
+            onAttach={add}
+            onRemove={remove}
+            busy={busy}
+            placeholder="Ask Hermes"
+            autoFocus
+            status={error ? <span className="text-destructive">{error}</span> : null}
+          />
         ) : null}
-        <Button type="submit" size="sm" disabled={busy || !can.send || text.trim() === ''}>
-          Send
-        </Button>
       </div>
-    </form>
+    </div>
   );
 }

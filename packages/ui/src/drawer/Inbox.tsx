@@ -113,7 +113,7 @@ export function Inbox() {
  * and Open, which shows the pane, in any tab, so the person sees what the harness shows.
  */
 function RunState(props: { run: string | null; trouble: Trouble; harness: string }) {
-  const { stores, transport, report, windowId, form } = useApp();
+  const { stores, transport, report, windowId, view, form } = useApp();
   const { run } = props;
   const agent = useSelect(stores.agents, (state) => (run ? state.byKey[run] : undefined));
   const since = useSelect(stores.attention, (state) => (run ? state.byKey[run]?.since : undefined));
@@ -166,7 +166,10 @@ function RunState(props: { run: string | null; trouble: Trouble; harness: string
               variant="outline"
               size="sm"
               className="min-h-(--control)"
-              onClick={() => void showPane(transport, windowId, pane).catch(report)}
+              onClick={() => {
+                view.showPanes();
+                showPane(transport, windowId, pane).catch(report);
+              }}
             >
               Open
             </Button>

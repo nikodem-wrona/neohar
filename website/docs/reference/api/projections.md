@@ -649,9 +649,14 @@ Type: string.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
+| `approval` | string \| `null` |  | The item id of the oldest approval that waits. The view pins it above the field. |
+| `context_percent` | integer (uint8) \| `null` |  | The part of the context window in use, 0 to 100. |
 | `context_text` | string \| `null` |  | The context window as a person reads it, for example "15k of 500k tokens". |
 | `cwd` | string | yes | The folder in which Hermes works. |
 | `error` | string \| `null` |  |  |
+| `files` | [`HermesFile`](/docs/reference/api/types#hermesfile)[] |  | The files that the edits of the chat changed, in the order of their first change. |
+| `files_text` | string \| `null` |  | The files as a person reads them, for example "2 files changed". |
+| `folder` | string |  | The name of the folder, for the heading of its group in the list. The core orders the chats by folder (the folder with the newest chat first), then the newest first. Default: `""`. |
 | `guessed` | boolean |  | The state of the turn is a guess: the core found the turn when it resumed the session, and ACP tells the end of a turn only to the client that sent the prompt. Default: `false`. |
 | `id` | [`ChatId`](/docs/reference/api/types#chatid) | yes |  |
 | `mode` | string \| `null` |  |  |
@@ -659,11 +664,13 @@ Type: string.
 | `models` | [`HermesChoice`](/docs/reference/api/types#hermeschoice)[] |  |  |
 | `modes` | [`HermesChoice`](/docs/reference/api/types#hermeschoice)[] |  |  |
 | `pending` | integer (uint32) |  | The approvals that wait. Default: `0`. |
+| `queued` | [`HermesQueued`](/docs/reference/api/types#hermesqueued)[] |  | The prompts that wait for the end of the turn, oldest first. |
 | `session` | string \| `null` |  | The session id of Hermes, after `session/new`. |
 | `started_at` | [`Timestamp`](/docs/reference/api/types#timestamp) | yes |  |
 | `state` | [`HermesChatState`](/docs/reference/api/types#hermeschatstate) | yes |  |
 | `time_text` | string | yes | The start as a person reads it, for example "14:12" or "Oct 31". |
 | `title` | string | yes | The title that Hermes gave the session, or the folder name before the first prompt. |
+| `turn_text` | string \| `null` |  | The turn that works, as a person reads it: "Working for 42s", or "Working" when the core does not know when it started. |
 
 ## `hermes_chat:<chat>` {#hermes-chat}
 
@@ -677,6 +684,7 @@ Type: string.
 |---|---|---|---|
 | `at` | [`Timestamp`](/docs/reference/api/types#timestamp) | yes |  |
 | `body` | [`HermesItemBody`](/docs/reference/api/types#hermesitembody) | yes |  |
+| `group` | string \| `null` |  | The id of the `steps` item that this step belongs to. |
 | `id` | string | yes |  |
 
 ## Notification `projection.message` {#notification-projection-message}

@@ -4988,6 +4988,23 @@ expression: document()
     "HermesChatValue": {
       "description": "`hermes_chats`: one chat with Hermes Agent. The key is the id. The core orders the rows,\nthe newest first.",
       "properties": {
+        "approval": {
+          "description": "The item id of the oldest approval that waits. The view pins it above the field.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "context_percent": {
+          "description": "The part of the context window in use, 0 to 100.",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "context_text": {
           "description": "The context window as a person reads it, for example \"15k of 500k tokens\".",
           "type": [
@@ -5004,6 +5021,25 @@ expression: document()
             "string",
             "null"
           ]
+        },
+        "files": {
+          "description": "The files that the edits of the chat changed, in the order of their first change.",
+          "items": {
+            "$ref": "#/$defs/HermesFile"
+          },
+          "type": "array"
+        },
+        "files_text": {
+          "description": "The files as a person reads them, for example \"2 files changed\".",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "folder": {
+          "default": "",
+          "description": "The name of the folder, for the heading of its group in the list. The core orders the\nchats by folder (the folder with the newest chat first), then the newest first.",
+          "type": "string"
         },
         "guessed": {
           "default": false,
@@ -5044,6 +5080,13 @@ expression: document()
           "minimum": 0,
           "type": "integer"
         },
+        "queued": {
+          "description": "The prompts that wait for the end of the turn, oldest first.",
+          "items": {
+            "$ref": "#/$defs/HermesQueued"
+          },
+          "type": "array"
+        },
         "session": {
           "description": "The session id of Hermes, after `session/new`.",
           "type": [
@@ -5064,6 +5107,13 @@ expression: document()
         "title": {
           "description": "The title that Hermes gave the session, or the folder name before the first prompt.",
           "type": "string"
+        },
+        "turn_text": {
+          "description": "The turn that works, as a person reads it: \"Working for 42s\", or \"Working\" when the\ncore does not know when it started.",
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [
@@ -5079,17 +5129,104 @@ expression: document()
     "HermesChoice": {
       "description": "A model or a mode that the session offers.",
       "properties": {
+        "group": {
+          "description": "The group of the choice in a list, for example the provider of a model. The core\norders the choices so that each group is together.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "id": {
           "type": "string"
         },
         "name": {
           "type": "string"
+        },
+        "short": {
+          "description": "The short name for a button, for example \"gpt-5.5\" for\n\"ChatGPT or Codex Subscription · gpt-5.5\".",
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [
         "id",
         "name"
       ],
+      "type": "object"
+    },
+    "HermesCopy": {
+      "properties": {
+        "chat": {
+          "$ref": "#/$defs/ChatId"
+        },
+        "item": {
+          "description": "The id of a prompt or an answer of the chat. Without it, the core copies the session\nid of Hermes.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "return_text": {
+          "default": false,
+          "description": "Give the text back and do not write the clipboard (a phone writes its own).",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "chat"
+      ],
+      "type": "object"
+    },
+    "HermesFile": {
+      "description": "A file that the chat changed, with the lines that its edits added and removed.",
+      "properties": {
+        "added": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "name": {
+          "description": "The path relative to the folder of the chat, for a row.",
+          "type": "string"
+        },
+        "path": {
+          "description": "The absolute path.",
+          "type": "string"
+        },
+        "removed": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "path",
+        "name",
+        "added",
+        "removed"
+      ],
+      "type": "object"
+    },
+    "HermesImageInput": {
+      "description": "An image of a prompt: PNG, JPEG, GIF or WebP, at most 10 MiB. The core keeps it in the\nblob store, shows it with the prompt, and sends it to Hermes. Give `data` or `hash`.",
+      "properties": {
+        "data": {
+          "description": "The bytes of the image in base64.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "hash": {
+          "description": "The hash of an image of the blob store, for example of a prompt that waited.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
       "type": "object"
     },
     "HermesItem": {
@@ -5100,6 +5237,13 @@ expression: document()
         },
         "body": {
           "$ref": "#/$defs/HermesItemBody"
+        },
+        "group": {
+          "description": "The id of the `steps` item that this step belongs to.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "id": {
           "type": "string"
@@ -5116,6 +5260,13 @@ expression: document()
       "oneOf": [
         {
           "properties": {
+            "images": {
+              "description": "The blob hashes of its images (`nh://blob/<hash>`). A session that the core\nresumed has none: Hermes sends back only the text.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
             "markdown": {
               "$ref": "#/$defs/Markdown"
             },
@@ -5127,6 +5278,29 @@ expression: document()
           "required": [
             "type",
             "markdown"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The steps that follow, up to the next item that is not a step: tool calls and\nthoughts. Each one names this item in its `group`.",
+          "properties": {
+            "running": {
+              "default": false,
+              "description": "A step still runs.",
+              "type": "boolean"
+            },
+            "text": {
+              "description": "What the steps did, for example \"Read 3 files, ran 2 commands\".",
+              "type": "string"
+            },
+            "type": {
+              "const": "steps",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "text"
           ],
           "type": "object"
         },
@@ -5155,6 +5329,11 @@ expression: document()
           "properties": {
             "markdown": {
               "$ref": "#/$defs/Markdown"
+            },
+            "title": {
+              "default": "",
+              "description": "\"Thought for 12s\", or \"Thought\" when the time is not known.",
+              "type": "string"
             },
             "type": {
               "const": "thought",
@@ -5251,6 +5430,13 @@ expression: document()
               ],
               "description": "When Hermes denies the request if nobody answers (`approvals.timeout`)."
             },
+            "deadline_text": {
+              "description": "The deadline of an open approval as a person reads it, for example\n\"Hermes denies it in 4:32\". The core updates it each second.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "detail": {
               "anyOf": [
                 {
@@ -5316,6 +5502,23 @@ expression: document()
             "text"
           ],
           "type": "object"
+        },
+        {
+          "description": "The end of a turn that had steps, for example \"Worked for 1m 12s\".",
+          "properties": {
+            "text": {
+              "type": "string"
+            },
+            "type": {
+              "const": "turn_end",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "text"
+          ],
+          "type": "object"
         }
       ]
     },
@@ -5369,6 +5572,13 @@ expression: document()
         "chat": {
           "$ref": "#/$defs/ChatId"
         },
+        "images": {
+          "description": "At most 10 images.",
+          "items": {
+            "$ref": "#/$defs/HermesImageInput"
+          },
+          "type": "array"
+        },
         "input_id": {
           "description": "A second call with the same id sends nothing.",
           "format": "uint64",
@@ -5376,13 +5586,37 @@ expression: document()
           "type": "integer"
         },
         "text": {
+          "default": "",
+          "description": "The text. It can be empty when the prompt has images.",
           "type": "string"
         }
       },
       "required": [
         "chat",
-        "text",
         "input_id"
+      ],
+      "type": "object"
+    },
+    "HermesQueued": {
+      "description": "A prompt that waits for the end of the turn before it goes to Hermes. Until then,\n`hermes.unqueue` can take it back.",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "images": {
+          "description": "The blob hashes of its images (`nh://blob/<hash>`).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "text"
       ],
       "type": "object"
     },
@@ -5416,6 +5650,13 @@ expression: document()
         "cwd": {
           "description": "The absolute path of the folder in which Hermes works.",
           "type": "string"
+        },
+        "images": {
+          "description": "The images of the first prompt.",
+          "items": {
+            "$ref": "#/$defs/HermesImageInput"
+          },
+          "type": "array"
         },
         "prompt": {
           "description": "The first prompt.",
@@ -5486,6 +5727,22 @@ expression: document()
         "failed"
       ],
       "type": "string"
+    },
+    "HermesUnqueue": {
+      "properties": {
+        "chat": {
+          "$ref": "#/$defs/ChatId"
+        },
+        "id": {
+          "description": "The `id` of an entry of `queued`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "chat",
+        "id"
+      ],
+      "type": "object"
     },
     "Hunk": {
       "properties": {
@@ -11351,6 +11608,14 @@ expression: document()
         },
         "graph": {
           "$ref": "#/$defs/WorkflowGraph"
+        },
+        "stages": {
+          "default": [],
+          "description": "The stages of the graph, as in `WorkflowShown`.",
+          "items": {
+            "$ref": "#/$defs/WorkflowStage"
+          },
+          "type": "array"
         }
       },
       "required": [
@@ -11882,6 +12147,14 @@ expression: document()
           "description": "The revision of the file. `workflow.save` takes it.",
           "type": "string"
         },
+        "stages": {
+          "default": [],
+          "description": "The stages of the graph, in order. A node on a loop, or after one, is in no stage.",
+          "items": {
+            "$ref": "#/$defs/WorkflowStage"
+          },
+          "type": "array"
+        },
         "workflow": {
           "description": "The name of the file without `.toml`.",
           "type": "string"
@@ -11893,6 +12166,34 @@ expression: document()
         "graph",
         "problems",
         "path"
+      ],
+      "type": "object"
+    },
+    "WorkflowStage": {
+      "description": "A stage of a workflow: the nodes at the same depth. A node starts when its inputs are\ndone, so the nodes of a stage can work at the same time.",
+      "properties": {
+        "label": {
+          "description": "The name of the stage as a person reads it, for example \"Start\", \"3 in parallel\" or\n\"Report\".",
+          "type": "string"
+        },
+        "nodes": {
+          "description": "The ids of the nodes of the stage, from top to bottom.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "number": {
+          "description": "The number of the stage, from 1.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "number",
+        "label",
+        "nodes"
       ],
       "type": "object"
     },
@@ -14876,6 +15177,33 @@ expression: document()
       "scopes": [
         "ui",
         "cli",
+        "phone"
+      ]
+    },
+    {
+      "name": "hermes.unqueue",
+      "params": {
+        "$ref": "#/$defs/HermesUnqueue"
+      },
+      "result": {
+        "$ref": "#/$defs/Empty"
+      },
+      "scopes": [
+        "ui",
+        "cli",
+        "phone"
+      ]
+    },
+    {
+      "name": "hermes.copy",
+      "params": {
+        "$ref": "#/$defs/HermesCopy"
+      },
+      "result": {
+        "$ref": "#/$defs/CopyResult"
+      },
+      "scopes": [
+        "ui",
         "phone"
       ]
     },

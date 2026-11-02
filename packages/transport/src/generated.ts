@@ -1735,11 +1735,24 @@ export type HermesChatState = 'idle' | 'starting' | 'working' | 'waiting' | 'dis
  * the newest first.
  */
 export interface HermesChatValue {
+  /** The item id of the oldest approval that waits. The view pins it above the field. */
+  approval?: string | null;
+  /** The part of the context window in use, 0 to 100. */
+  context_percent?: number | null;
   /** The context window as a person reads it, for example "15k of 500k tokens". */
   context_text?: string | null;
   /** The folder in which Hermes works. */
   cwd: string;
   error?: string | null;
+  /** The files that the edits of the chat changed, in the order of their first change. */
+  files?: HermesFile[];
+  /** The files as a person reads them, for example "2 files changed". */
+  files_text?: string | null;
+  /**
+   * The name of the folder, for the heading of its group in the list. The core orders the
+   * chats by folder (the folder with the newest chat first), then the newest first.
+   */
+  folder?: string;
   /**
    * The state of the turn is a guess: the core found the turn when it resumed the
    * session, and ACP tells the end of a turn only to the client that sent the prompt.
@@ -1752,6 +1765,8 @@ export interface HermesChatValue {
   modes?: HermesChoice[];
   /** The approvals that wait. */
   pending?: number;
+  /** The prompts that wait for the end of the turn, oldest first. */
+  queued?: HermesQueued[];
   /** The session id of Hermes, after `session/new`. */
   session?: string | null;
   started_at: Timestamp;
@@ -1760,12 +1775,59 @@ export interface HermesChatValue {
   time_text: string;
   /** The title that Hermes gave the session, or the folder name before the first prompt. */
   title: string;
+  /**
+   * The turn that works, as a person reads it: "Working for 42s", or "Working" when the
+   * core does not know when it started.
+   */
+  turn_text?: string | null;
 }
 
 /** A model or a mode that the session offers. */
 export interface HermesChoice {
+  /**
+   * The group of the choice in a list, for example the provider of a model. The core
+   * orders the choices so that each group is together.
+   */
+  group?: string | null;
   id: string;
   name: string;
+  /**
+   * The short name for a button, for example "gpt-5.5" for
+   * "ChatGPT or Codex Subscription · gpt-5.5".
+   */
+  short?: string | null;
+}
+
+export interface HermesCopy {
+  chat: ChatId;
+  /**
+   * The id of a prompt or an answer of the chat. Without it, the core copies the session
+   * id of Hermes.
+   */
+  item?: string | null;
+  /** Give the text back and do not write the clipboard (a phone writes its own). */
+  return_text?: boolean;
+}
+
+/** A file that the chat changed, with the lines that its edits added and removed. */
+export interface HermesFile {
+  added: number;
+  /** The path relative to the folder of the chat, for a row. */
+  name: string;
+  /** The absolute path. */
+  path: string;
+  removed: number;
+}
+
+/**
+ * An image of a prompt: PNG, JPEG, GIF or WebP, at most 10 MiB. The core keeps it in the
+ * blob store, shows it with the prompt, and sends it to Hermes. Give `data` or `hash`.
+ */
+export interface HermesImageInput {
+  /** The bytes of the image in base64. */
+  data?: string | null;
+  /** The hash of an image of the blob store, for example of a prompt that waited. */
+  hash?: string | null;
 }
 
 /**
@@ -1775,13 +1837,27 @@ export interface HermesChoice {
 export interface HermesItem {
   at: Timestamp;
   body: HermesItemBody;
+  /** The id of the `steps` item that this step belongs to. */
+  group?: string | null;
   id: string;
 }
 
 export type HermesItemBody =
   | {
+      /**
+       * The blob hashes of its images (`nh://blob/<hash>`). A session that the core
+       * resumed has none: Hermes sends back only the text.
+       */
+      images?: string[];
       markdown: Markdown;
       type: 'prompt';
+    }
+  | {
+      /** A step still runs. */
+      running?: boolean;
+      /** What the steps did, for example "Read 3 files, ran 2 commands". */
+      text: string;
+      type: 'steps';
     }
   | {
       markdown: Markdown;
@@ -1791,6 +1867,8 @@ export type HermesItemBody =
     }
   | {
       markdown: Markdown;
+      /** "Thought for 12s", or "Thought" when the time is not known. */
+      title?: string;
       type: 'thought';
     }
   | {
@@ -1811,6 +1889,11 @@ export type HermesItemBody =
       answer?: string | null;
       /** When Hermes denies the request if nobody answers (`approvals.timeout`). */
       deadline?: Timestamp | null;
+      /**
+       * The deadline of an open approval as a person reads it, for example
+       * "Hermes denies it in 4:32". The core updates it each second.
+       */
+      deadline_text?: string | null;
       detail?: Markdown | null;
       diff?: Diff | null;
       options: HermesOption[];
@@ -1823,6 +1906,10 @@ export type HermesItemBody =
   | {
       text: string;
       type: 'notice';
+    }
+  | {
+      text: string;
+      type: 'turn_end';
     };
 
 /** An option of an approval, as Hermes gives it. */
@@ -1843,8 +1930,22 @@ export type HermesPlanStatus = 'pending' | 'in_progress' | 'completed';
 
 export interface HermesPrompt {
   chat: ChatId;
+  /** At most 10 images. */
+  images?: HermesImageInput[];
   /** A second call with the same id sends nothing. */
   input_id: number;
+  /** The text. It can be empty when the prompt has images. */
+  text?: string;
+}
+
+/**
+ * A prompt that waits for the end of the turn before it goes to Hermes. Until then,
+ * `hermes.unqueue` can take it back.
+ */
+export interface HermesQueued {
+  id: string;
+  /** The blob hashes of its images (`nh://blob/<hash>`). */
+  images?: string[];
   text: string;
 }
 
@@ -1859,6 +1960,8 @@ export interface HermesSet {
 export interface HermesStart {
   /** The absolute path of the folder in which Hermes works. */
   cwd: string;
+  /** The images of the first prompt. */
+  images?: HermesImageInput[];
   /** The first prompt. */
   prompt?: string | null;
 }
@@ -1884,6 +1987,12 @@ export interface HermesStatus {
 }
 
 export type HermesToolStatus = 'running' | 'done' | 'failed';
+
+export interface HermesUnqueue {
+  chat: ChatId;
+  /** The `id` of an entry of `queued`. */
+  id: string;
+}
 
 export interface Hunk {
   header: string;
@@ -3751,6 +3860,8 @@ export interface WorkflowExecutionRef {
 export interface WorkflowExecutionShown {
   execution: ExecutionValue;
   graph: WorkflowGraph;
+  /** The stages of the graph, as in `WorkflowShown`. */
+  stages?: WorkflowStage[];
 }
 
 /** `workflow.executions`: the executions, the newest first. */
@@ -3941,8 +4052,26 @@ export interface WorkflowShown {
   problems: WorkflowProblem[];
   /** The revision of the file. `workflow.save` takes it. */
   revision: string;
+  /** The stages of the graph, in order. A node on a loop, or after one, is in no stage. */
+  stages?: WorkflowStage[];
   /** The name of the file without `.toml`. */
   workflow: string;
+}
+
+/**
+ * A stage of a workflow: the nodes at the same depth. A node starts when its inputs are
+ * done, so the nodes of a stage can work at the same time.
+ */
+export interface WorkflowStage {
+  /**
+   * The name of the stage as a person reads it, for example "Start", "3 in parallel" or
+   * "Report".
+   */
+  label: string;
+  /** The ids of the nodes of the stage, from top to bottom. */
+  nodes: string[];
+  /** The number of the stage, from 1. */
+  number: number;
 }
 
 /**
@@ -4258,6 +4387,8 @@ export interface MethodMap {
   'hermes.set': { params: HermesSet; result: Empty };
   'hermes.retry': { params: HermesChatRef; result: Empty };
   'hermes.close': { params: HermesChatRef; result: Empty };
+  'hermes.unqueue': { params: HermesUnqueue; result: Empty };
+  'hermes.copy': { params: HermesCopy; result: CopyResult };
   'events.subscribe': { params: EventsSubscribe; result: EventsSubscribed };
   'events.unsubscribe': { params: EventsUnsubscribe; result: Empty };
   'projection.subscribe': { params: ProjectionSubscribe; result: ProjectionSubscribed };
@@ -4444,6 +4575,8 @@ export type UiMethod =
   | 'hermes.set'
   | 'hermes.retry'
   | 'hermes.close'
+  | 'hermes.unqueue'
+  | 'hermes.copy'
   | 'projection.subscribe'
   | 'projection.unsubscribe'
   | 'projection.versions'
@@ -4573,6 +4706,7 @@ export type CliMethod =
   | 'hermes.set'
   | 'hermes.retry'
   | 'hermes.close'
+  | 'hermes.unqueue'
   | 'events.subscribe'
   | 'events.unsubscribe'
   | 'projection.subscribe'
@@ -4751,6 +4885,8 @@ export const METHOD_SCOPES: { readonly [M in Method]: readonly Scope[] } = {
   'hermes.set': ['ui', 'cli', 'phone'],
   'hermes.retry': ['ui', 'cli', 'phone'],
   'hermes.close': ['ui', 'cli', 'phone'],
+  'hermes.unqueue': ['ui', 'cli', 'phone'],
+  'hermes.copy': ['ui', 'phone'],
   'events.subscribe': ['cli'],
   'events.unsubscribe': ['cli'],
   'projection.subscribe': ['ui', 'cli', 'phone'],

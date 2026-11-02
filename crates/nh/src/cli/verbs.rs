@@ -47,6 +47,9 @@ pub enum Custom {
     /// `workflow execute review`: the folder of `--folder`, made absolute, or the current
     /// directory. `--wait` waits for the end of the execution.
     Folder,
+    /// `hermes prompt C1 "what is wrong?" --image shot.png`: the CLI reads each image file and
+    /// sends its bytes.
+    Images,
 }
 
 pub struct Verb {
@@ -617,19 +620,21 @@ pub const VERBS: &[Verb] = &[
         "Check that Hermes Agent runs here, and read its approvals.mode",
         &[],
     ),
-    verb(
+    special(
         "hermes",
         "start",
         "hermes.start",
         "Start a chat with Hermes in a folder (an absolute path)",
         &["cwd"],
+        Custom::Images,
     ),
-    verb(
+    special(
         "hermes",
         "prompt",
         "hermes.prompt",
         "Send a prompt to a chat; during a turn it waits for the end of the turn",
         &["chat", "text"],
+        Custom::Images,
     ),
     verb(
         "hermes",
@@ -665,6 +670,13 @@ pub const VERBS: &[Verb] = &[
         "hermes.close",
         "Close a chat; the session stays in Hermes",
         &["chat"],
+    ),
+    verb(
+        "hermes",
+        "unqueue",
+        "hermes.unqueue",
+        "Take back a prompt that waits for the end of the turn",
+        &["chat", "id"],
     ),
     // --- git
     verb(
@@ -1048,6 +1060,13 @@ fn sugar(custom: Custom) -> Vec<Arg> {
             text("new-tab", "Start in a new tab of this workspace"),
         ],
         Custom::List | Custom::Here => Vec::new(),
+        Custom::Images => vec![
+            Arg::new("image")
+                .long("image")
+                .action(ArgAction::Append)
+                .value_name("PATH")
+                .help("An image to send with the prompt: PNG, JPEG, GIF or WebP. Give it again for more"),
+        ],
         Custom::Folder => vec![
             Arg::new("wait")
                 .long("wait")
@@ -1074,6 +1093,7 @@ fn command_of(doc: &Value, verb: &Verb) -> Command {
         Custom::Answer => sugar_keys.extend(["decision", "via"]),
         Custom::AgentStart => sugar_keys.extend(["placement"]),
         Custom::SendKeys => sugar_keys.extend(["bytes", "input_id"]),
+        Custom::Images => sugar_keys.extend(["images"]),
         Custom::List | Custom::Here | Custom::Folder | Custom::None => {}
     }
     let positional = |key: &str| verb.pos.iter().any(|p| p.trim_end_matches("...") == key);
@@ -1334,6 +1354,14 @@ pub fn params(
                 Value::String(folder.display().to_string()),
             );
         }
+        Custom::Images => {
+            if let Ok(Some(paths)) = matches.try_get_many::<String>("image") {
+                let images = paths
+                    .map(|path| image(&absolute_of(path, cwd)))
+                    .collect::<Result<Vec<_>, _>>()?;
+                map.insert("images".to_owned(), Value::Array(images));
+            }
+        }
         Custom::Here => {
             if !map.contains_key("window") {
                 let path =
@@ -1368,6 +1396,14 @@ fn absolute_of(text: &str, cwd: &std::path::Path) -> std::path::PathBuf {
         return home.join(rest);
     }
     cwd.join(text)
+}
+
+/// An image file as `{data}` for `hermes.*`: its bytes in base64. The core checks the type.
+fn image(path: &std::path::Path) -> Result<Value, CliError> {
+    let bytes = std::fs::read(path)
+        .map_err(|error| usage(format!("cannot read {}: {error}", path.display())))?;
+    // The wire type `Bytes` writes the bytes as base64.
+    Ok(json!({ "data": Bytes(bytes) }))
 }
 
 fn answer(map: &mut Map<String, Value>, matches: &ArgMatches) -> Result<(), CliError> {

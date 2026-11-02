@@ -160,7 +160,12 @@ pub(crate) async fn run(
             let (execution, graph) = executor
                 .execution(p.execution)
                 .ok_or_else(|| RpcError::new(ErrorCode::NotFound, "no such execution"))?;
-            json_of(&WorkflowExecutionShown { execution, graph })
+            let stages = graph::stages(&graph);
+            json_of(&WorkflowExecutionShown {
+                execution,
+                graph,
+                stages,
+            })
         }
         Call::WorkflowReportGet(p) => {
             let path = executor.report_path(p.execution, p.node.as_deref())?;

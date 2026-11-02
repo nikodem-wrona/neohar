@@ -1556,7 +1556,7 @@ test('a link that is cut shows a banner, takes no input, and the pane draws agai
   expect(await screenOf(api, made.pane)).toContain('@'.repeat(32));
 });
 
-test('what is wrong with the core shows as a banner until it is fixed', async ({
+test('what is wrong with the core shows in the dialog of the warnings until it is fixed', async ({
   page,
   request,
 }) => {
@@ -1569,12 +1569,15 @@ test('what is wrong with the core shows as a banner until it is fixed', async ({
     await api('config.reload', {});
     // Only the notes of the configuration: the core has a HOME of its own, so the harnesses of the
     // machine can show their own notes (not logged in) beside them.
-    const banner = page.locator('.banner-warning[data-warning^="config:"]');
-    await expect(banner).toContainText('nope.x');
-    await expect(banner.locator('.banner-hint')).toContainText('last good configuration');
+    // The exclamation mark of the command line opens the warnings in a dialog.
+    const button = page.locator('.commandbar .warnings-button');
+    await button.click();
+    const warning = page.locator('.warnings-dialog .warning[data-warning^="config:"]');
+    await expect(warning).toContainText('nope.x');
+    await expect(warning.locator('.warning-hint')).toContainText('last good configuration');
     await rm(file);
     await api('config.reload', {});
-    await expect(banner).toHaveCount(0);
+    await expect(warning).toHaveCount(0);
   } finally {
     await rm(file, { force: true });
     await api('config.reload', {});
@@ -2702,7 +2705,7 @@ test('the Workflows view builds a workflow on the canvas and shows its execution
   await expect(page.locator('.wf-view')).toBeVisible();
   await expect(page.locator('.tabbar')).toHaveCount(0);
   // A new workflow from the preset Review has the trigger, three reviews and the report.
-  await page.getByRole('button', { name: '+ New' }).click();
+  await page.getByRole('button', { name: 'New workflow' }).click();
   await page.getByPlaceholder('Name').fill('Review');
   await page.getByRole('combobox', { name: 'Preset' }).click();
   await page.getByRole('option', { name: /^Review/ }).click();
@@ -2735,11 +2738,40 @@ test('the Workflows view builds a workflow on the canvas and shows its execution
   await expect(page.locator('.wf-node')).toHaveCount(5);
   await expect(page.locator('.wf-edges .wf-edge')).toHaveCount(6);
 
+  // The + at the end of an output without a connection adds a node after its card, and the
+  // Delete button of the card's actions removes it.
+  await page.getByRole('button', { name: 'Add a node after Review report' }).click();
+  await expect(picker).toBeVisible();
+  await picker.getByPlaceholder('Add a node').fill('claude agent');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.wf-node')).toHaveCount(6);
+  const added = await call<{ graph: { nodes: { id: string; inputs?: string[] }[] } }>(
+    'workflow.show',
+    { workflow: 'review' },
+  );
+  const after = added.graph.nodes.find((node) => node.inputs?.includes('report'));
+  expect(after).toBeDefined();
+  const card = page.locator(`.wf-node[data-node="${after?.id}"]`);
+  await card.hover();
+  await card.getByRole('button', { name: 'Delete (⌫)' }).click();
+  await expect(page.locator('.wf-node')).toHaveCount(5);
+
   // A double-click opens the details: inputs, settings and output.
   await page.locator('.wf-node[data-node="logic"] .wf-node-title').dblclick();
   const details = page.getByRole('dialog', { name: /^Agent · / });
   await expect(details).toBeVisible();
   await expect(details.getByRole('region', { name: 'Input' }).getByRole('button')).toHaveCount(5);
+  await details.getByRole('button', { name: 'Done' }).click();
+  await expect(details).toHaveCount(0);
+
+  // A right click on a node opens its menu, and Edit opens the details of that node.
+  await page.locator('.wf-node[data-node="security"] .wf-node-title').click({ button: 'right' });
+  const nodeMenu = page.getByRole('menu', { name: /^Actions of / });
+  await expect(nodeMenu).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Add a node' })).toHaveCount(0);
+  await nodeMenu.getByRole('menuitem', { name: 'Edit' }).click();
+  await expect(nodeMenu).toHaveCount(0);
+  await expect(details).toBeVisible();
   await details.getByRole('button', { name: 'Done' }).click();
   await expect(details).toHaveCount(0);
 
@@ -2778,7 +2810,7 @@ test('Escape closes the picker and the dialogs of the Workflows view, and the fo
     .getByRole('button', { name: 'Workflows' })
     .click();
   await expect(page.locator('.wf-view')).toBeVisible();
-  await page.getByRole('button', { name: '+ New' }).click();
+  await page.getByRole('button', { name: 'New workflow' }).click();
   await page.getByPlaceholder('Name').fill('Layers');
   await page.getByRole('combobox', { name: 'Preset' }).click();
   await page.getByRole('option', { name: /^Review/ }).click();
@@ -2786,17 +2818,17 @@ test('Escape closes the picker and the dialogs of the Workflows view, and the fo
   await expect(page.locator('.wf-node')).toHaveCount(5);
   const canvas = page.getByRole('application', { name: 'Workflow canvas' });
 
-  // Tab on the canvas opens the picker. Escape closes it, and the canvas has the focus again.
+  // N on the canvas opens the picker. Escape closes it, and the canvas has the focus again.
   await canvas.click({ position: { x: 5, y: 5 } });
   await expect(canvas).toBeFocused();
-  await page.keyboard.press('Tab');
+  await page.keyboard.press('n');
   const picker = page.getByRole('dialog', { name: 'Add a node' });
   await expect(picker.getByPlaceholder('Add a node')).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(picker).toHaveCount(0);
   await expect(canvas).toBeFocused();
 
-  // The details of a node open from the canvas, and the focus goes back to it.
+  // The details of a node open from its card, and the focus goes back to the card.
   await page.locator('.wf-node[data-node="logic"] .wf-node-title').dblclick();
   const details = page.getByRole('dialog', { name: /^Agent · / });
   await expect(details).toBeVisible();
@@ -2813,7 +2845,20 @@ test('Escape closes the picker and the dialogs of the Workflows view, and the fo
   await expect(details).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(details).toHaveCount(0);
-  await expect(canvas).toBeFocused();
+  const logic = page.locator('.wf-node[data-node="logic"]');
+  await expect(logic).toBeFocused();
+
+  // The arrow keys go from card to card, and Enter opens the details of the card.
+  await page.keyboard.press('ArrowRight');
+  await expect(page.locator('.wf-node[data-node="report"]')).toBeFocused();
+  await page.keyboard.press('ArrowLeft');
+  await expect(logic).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(details).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(details).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await canvas.focus();
 
   // The dialog of an execution gives the focus back to its button. WebKit gives no focus to a
   // button on a click, so the key opens the dialog.

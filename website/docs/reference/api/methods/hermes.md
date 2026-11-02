@@ -24,6 +24,8 @@ Do not edit it by hand. Change the source and run `bun run gen` in `website/`.
 | [`hermes.set`](#hermes-set) | `ui` `cli` `phone` | [`HermesSet`](/docs/reference/api/types#hermesset) | [`Empty`](/docs/reference/api/types#empty) |
 | [`hermes.retry`](#hermes-retry) | `ui` `cli` `phone` | [`HermesChatRef`](/docs/reference/api/types#hermeschatref) | [`Empty`](/docs/reference/api/types#empty) |
 | [`hermes.close`](#hermes-close) | `ui` `cli` `phone` | [`HermesChatRef`](/docs/reference/api/types#hermeschatref) | [`Empty`](/docs/reference/api/types#empty) |
+| [`hermes.unqueue`](#hermes-unqueue) | `ui` `cli` `phone` | [`HermesUnqueue`](/docs/reference/api/types#hermesunqueue) | [`Empty`](/docs/reference/api/types#empty) |
+| [`hermes.copy`](#hermes-copy) | `ui` `phone` | [`HermesCopy`](/docs/reference/api/types#hermescopy) | [`CopyResult`](/docs/reference/api/types#copyresult) |
 
 ## `hermes.check` {#hermes-check}
 
@@ -64,6 +66,7 @@ An object with no fields: `{}`.
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `cwd` | string | yes | The absolute path of the folder in which Hermes works. |
+| `images` | [`HermesImageInput`](/docs/reference/api/types#hermesimageinput)[] |  | The images of the first prompt. |
 | `prompt` | string \| `null` |  | The first prompt. |
 
 ### Result
@@ -87,8 +90,9 @@ An object with no fields: `{}`.
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `chat` | [`ChatId`](/docs/reference/api/types#chatid) | yes |  |
+| `images` | [`HermesImageInput`](/docs/reference/api/types#hermesimageinput)[] |  | At most 10 images. |
 | `input_id` | integer (uint64) | yes | A second call with the same id sends nothing. |
-| `text` | string | yes |  |
+| `text` | string |  | The text. It can be empty when the prompt has images. Default: `""`. |
 
 ### Result
 
@@ -199,3 +203,46 @@ An object with no fields: `{}`.
 [`Empty`](/docs/reference/api/types#empty)
 
 An object with no fields: `{}`.
+
+## `hermes.unqueue` {#hermes-unqueue}
+
+**Scopes:** `ui` `cli` `phone` — the UI, over the `rpc` command of the Tauri host or the WebSocket; the CLI and any other client on the API socket; a paired phone, over the listener of the phone.
+
+**Command line:** [`nh hermes unqueue`](/docs/reference/cli/commands/hermes#hermes-unqueue)
+
+### Params
+
+[`HermesUnqueue`](/docs/reference/api/types#hermesunqueue)
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `chat` | [`ChatId`](/docs/reference/api/types#chatid) | yes |  |
+| `id` | string | yes | The `id` of an entry of `queued`. |
+
+### Result
+
+[`Empty`](/docs/reference/api/types#empty)
+
+An object with no fields: `{}`.
+
+## `hermes.copy` {#hermes-copy}
+
+**Scopes:** `ui` `phone` — the UI, over the `rpc` command of the Tauri host or the WebSocket; a paired phone, over the listener of the phone.
+
+### Params
+
+[`HermesCopy`](/docs/reference/api/types#hermescopy)
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `chat` | [`ChatId`](/docs/reference/api/types#chatid) | yes |  |
+| `item` | string \| `null` |  | The id of a prompt or an answer of the chat. Without it, the core copies the session id of Hermes. |
+| `return_text` | boolean |  | Give the text back and do not write the clipboard (a phone writes its own). Default: `false`. |
+
+### Result
+
+[`CopyResult`](/docs/reference/api/types#copyresult)
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `text` | string \| `null` |  |  |

@@ -43,7 +43,7 @@ import { Tip } from '../shell/Tip';
 const PROBE = '0'.repeat(20);
 
 export function Board() {
-  const { stores, transport, run, report, windowId, form: shellForm } = useApp();
+  const { stores, transport, run, report, windowId, view, form: shellForm } = useApp();
   const runs = useRows(stores.agents);
   const [width, setWidth] = useState(0);
   const board = useRef<HTMLElement>(null);
@@ -107,9 +107,10 @@ export function Board() {
   const focused = (run: AgentValue): boolean => !!run.pane && run.pane === focusedPane;
   const show = useCallback(
     (pane: string): void => {
+      view.showPanes();
       showPane(transport, windowId, pane).catch(report);
     },
-    [transport, windowId, report],
+    [transport, windowId, report, view],
   );
 
   // The list of every agent behind the `+N` cell. A click on a row shows the pane and closes it.

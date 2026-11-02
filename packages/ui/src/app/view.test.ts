@@ -86,6 +86,46 @@ describe('the Workflows view', () => {
   });
 });
 
+describe('a click on an agent or on the inbox', () => {
+  it('closes the view that covers the panes and opens the columns of before', () => {
+    for (const open of ['git.open', 'workflows.open', 'hermes.open']) {
+      const view = createViewState();
+      view.drawerOpen.set(false);
+      view.pageAction(open);
+      view.showPanes();
+      expect([
+        view.gitOpen.get(),
+        view.workflowsOpen.get(),
+        view.hermesOpen.get(),
+        view.leftOpen.get(),
+        view.drawerOpen.get(),
+      ]).toEqual([false, false, false, true, false]);
+    }
+  });
+
+  it('closes the view for the inbox and shows the inbox in the drawer', () => {
+    const view = createViewState();
+    view.drawerTab.set('files');
+    view.openWorkflows();
+    view.showDrawer('inbox');
+    expect([view.workflowsOpen.get(), view.drawerOpen.get(), view.drawerTab.get()]).toEqual([
+      false,
+      true,
+      'inbox',
+    ]);
+    view.openHermes();
+    view.pageAction('inbox.open');
+    expect([view.hermesOpen.get(), view.drawerOpen.get()]).toEqual([false, true]);
+  });
+
+  it('keeps the view for another tab of the drawer', () => {
+    const view = createViewState();
+    view.openGit();
+    view.showDrawer('files');
+    expect([view.gitOpen.get(), view.drawerOpen.get()]).toEqual([true, true]);
+  });
+});
+
 describe('the widths of the side columns', () => {
   const kept = new Map<string, string>();
   const storage = {

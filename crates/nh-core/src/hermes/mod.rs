@@ -7,6 +7,7 @@
 //! and `hermes_chats`. `docs/plans/hermes-chat.md` has the plan and the results of the spike.
 
 mod conn;
+mod images;
 #[cfg(test)]
 mod tests;
 mod thread;
@@ -20,7 +21,7 @@ use std::{
 };
 
 use nh_proto::api::{
-    calls::hermes::HermesStatus,
+    calls::{hermes::HermesStatus, pane::CopyResult},
     envelope::ErrorCode,
     methods::{Call, Method},
 };
@@ -29,7 +30,7 @@ use tokio::sync::{mpsc, oneshot};
 
 use self::worker::{Reply, Request, Worker};
 use crate::{
-    actor::{ActorHandle, Origin},
+    actor::{ActorHandle, Origin, Scope},
     config::ConfigStore,
     error::RpcError,
     projection::ProjectionHub,
@@ -233,26 +234,29 @@ pub(crate) fn handles(method: &str) -> bool {
                 | Method::HermesSet
                 | Method::HermesRetry
                 | Method::HermesClose
+                | Method::HermesUnqueue
+                | Method::HermesCopy
         )
     )
 }
 
 /// Runs a call that [`handles`] accepted.
-pub(crate) async fn run(
-    inner: &Arc<Inner>,
-    call: Call,
-    _origin: Origin,
-) -> Result<Value, RpcError> {
+pub(crate) async fn run(inner: &Arc<Inner>, call: Call, origin: Origin) -> Result<Value, RpcError> {
     let hermes = &inner.hermes;
     match call {
         Call::HermesCheck(_) => serde_json::to_value(hermes.check().await)
             .map_err(|e| RpcError::internal(e.to_string())),
-        Call::HermesStart(p) => hermes.request(Request::Start(p)).await,
+        Call::HermesStart(mut p) => {
+            let images = images::resolve(inner, std::mem::take(&mut p.images)).await?;
+            hermes.request(Request::Start(p, images)).await
+        }
         Call::HermesPrompt(p) => {
+            let images = images::resolve(inner, p.images).await?;
             hermes
                 .request(Request::Prompt {
                     chat: p.chat,
                     text: p.text,
+                    images,
                     input_id: p.input_id,
                 })
                 .await
@@ -278,6 +282,36 @@ pub(crate) async fn run(
         }
         Call::HermesRetry(p) => hermes.request(Request::Retry(p.chat)).await,
         Call::HermesClose(p) => hermes.request(Request::Close(p.chat)).await,
+        Call::HermesUnqueue(p) => {
+            hermes
+                .request(Request::Unqueue {
+                    chat: p.chat,
+                    id: p.id,
+                })
+                .await
+        }
+        Call::HermesCopy(p) => {
+            let text = hermes
+                .request(Request::Copy {
+                    chat: p.chat,
+                    item: p.item,
+                })
+                .await?;
+            let text = text.as_str().unwrap_or_default().to_owned();
+            let result = if p.return_text {
+                CopyResult { text: Some(text) }
+            } else if origin.scope == Scope::Phone
+                || !inner.host.clipboard_write_for(origin.device, text)
+            {
+                return Err(RpcError::new(
+                    ErrorCode::Unsupported,
+                    "This client has no clipboard that the core can write.",
+                ));
+            } else {
+                CopyResult { text: None }
+            };
+            serde_json::to_value(result).map_err(|e| RpcError::internal(e.to_string()))
+        }
         other => Err(RpcError::new(
             ErrorCode::Internal,
             format!("not a hermes call: {other:?}"),

@@ -10,12 +10,15 @@
 //!   the full text. A chunk that starts with the text of the message replaces it.
 //! - An approval has a tool call of its own (`edit-approval-N`) that only `tool_call_update` names.
 //!   The chat shows the approval, not that call.
+//!
+//! Tool calls and thoughts that follow each other are the steps of one group. A `steps` item
+//! comes before them and tells what they did, so that the view can fold them.
 
 use std::collections::BTreeSet;
 
 use nh_proto::api::{
     model::{
-        HermesAnswerState, HermesItem, HermesItemBody, HermesOption, HermesPlanEntry,
+        HermesAnswerState, HermesFile, HermesItem, HermesItemBody, HermesOption, HermesPlanEntry,
         HermesPlanStatus, HermesToolStatus,
     },
     time::Timestamp,
@@ -37,6 +40,8 @@ pub(crate) struct Change {
 pub(crate) enum Kind {
     Prompt {
         text: String,
+        /// The blob hashes of its images.
+        images: Vec<String>,
     },
     Assistant {
         text: String,
@@ -52,6 +57,8 @@ pub(crate) enum Kind {
         status: HermesToolStatus,
         output: String,
         change: Option<Change>,
+        /// The lines that `change` adds and removes.
+        stats: Option<(u32, u32)>,
     },
     Plan {
         entries: Vec<HermesPlanEntry>,
@@ -71,12 +78,29 @@ pub(crate) enum Kind {
     Notice {
         text: String,
     },
+    /// The head of a group of steps: the tool calls and thoughts after it.
+    Steps,
+    /// The end of a turn that had steps.
+    TurnEnd {
+        text: String,
+    },
+}
+
+impl Kind {
+    /// A tool call or a thought: a step of a group.
+    fn is_step(&self) -> bool {
+        matches!(self, Self::Tool { .. } | Self::Thought { .. })
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Entry {
     pub key: String,
     pub at: i64,
+    /// The time of the last change of the text or of the status.
+    pub until: i64,
+    /// The index of the `Steps` entry of the group of this step.
+    pub group: Option<usize>,
     pub kind: Kind,
 }
 
@@ -106,10 +130,20 @@ pub(crate) struct Changes {
 #[derive(Debug, Default)]
 pub(crate) struct Thread {
     entries: Vec<Entry>,
+    /// The index of the `Steps` entry of the group that the next step joins.
+    open_group: Option<usize>,
     next_key: u64,
     dirty: BTreeSet<usize>,
     removed: Vec<String>,
     reordered: bool,
+}
+
+/// Why a copy was refused.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SourceError {
+    NoSuchItem,
+    /// The item is not a prompt or an answer.
+    NoText,
 }
 
 /// Why an answer was refused.
@@ -130,14 +164,45 @@ impl Thread {
         self.removed
             .extend(self.entries.drain(..).map(|entry| entry.key));
         self.dirty.clear();
+        self.open_group = None;
         self.reordered = true;
     }
 
     fn push(&mut self, at: i64, kind: Kind) -> usize {
+        let group = if kind.is_step() {
+            match self.open_group {
+                Some(group) => Some(group),
+                None => {
+                    let group = self.push_entry(at, Kind::Steps, None);
+                    self.open_group = Some(group);
+                    Some(group)
+                }
+            }
+        } else {
+            // The group ends: it shows that it no longer runs.
+            if let Some(group) = self.open_group.take() {
+                self.dirty.insert(group);
+            }
+            None
+        };
+        let index = self.push_entry(at, kind, group);
+        if let Some(group) = group {
+            self.dirty.insert(group);
+        }
+        index
+    }
+
+    fn push_entry(&mut self, at: i64, kind: Kind, group: Option<usize>) -> usize {
+        // The item that was last is no longer: its `streaming` flag goes.
+        if let Some(previous) = self.entries.len().checked_sub(1) {
+            self.dirty.insert(previous);
+        }
         self.next_key += 1;
         self.entries.push(Entry {
             key: self.next_key.to_string(),
             at,
+            until: at,
+            group,
             kind,
         });
         self.reordered = true;
@@ -146,16 +211,43 @@ impl Thread {
         index
     }
 
+    /// Marks an entry changed, and the head of its group, whose text counts the steps.
     fn touch(&mut self, index: usize) {
         self.dirty.insert(index);
+        if let Some(group) = self.entries.get(index).and_then(|entry| entry.group) {
+            self.dirty.insert(group);
+        }
+    }
+
+    /// Marks the open approvals changed: the text of their deadline counts down.
+    pub fn touch_open_approvals(&mut self) {
+        let open: Vec<usize> = self
+            .entries
+            .iter()
+            .enumerate()
+            .filter(|(_, entry)| {
+                matches!(
+                    entry.kind,
+                    Kind::Approval {
+                        state: HermesAnswerState::Open,
+                        ..
+                    }
+                )
+            })
+            .map(|(index, _)| index)
+            .collect();
+        for index in open {
+            self.dirty.insert(index);
+        }
     }
 
     /// A prompt that neohar sent. Hermes does not send it back to its sender.
-    pub fn prompt(&mut self, text: &str, at: i64) {
+    pub fn prompt(&mut self, text: &str, images: Vec<String>, at: i64) {
         self.push(
             at,
             Kind::Prompt {
                 text: text.to_owned(),
+                images,
             },
         );
     }
@@ -169,11 +261,97 @@ impl Thread {
         );
     }
 
-    /// Marks the last item changed: its `streaming` flag follows the state of the chat.
+    /// Marks the last item changed: its `streaming` flag follows the state of the chat. So does
+    /// the `running` flag of the open group.
     pub fn touch_last(&mut self) {
         if let Some(index) = self.entries.len().checked_sub(1) {
             self.touch(index);
         }
+        if let Some(group) = self.open_group {
+            self.dirty.insert(group);
+        }
+    }
+
+    /// Adds the end of a turn when the turn had steps, after its last prompt.
+    pub fn turn_end(&mut self, text: &str, at: i64) -> bool {
+        let start = self
+            .entries
+            .iter()
+            .rposition(|entry| matches!(entry.kind, Kind::Prompt { .. }))
+            .map_or(0, |index| index + 1);
+        let had_steps = self.entries[start..]
+            .iter()
+            .any(|entry| matches!(entry.kind, Kind::Steps));
+        if had_steps {
+            self.push(
+                at,
+                Kind::TurnEnd {
+                    text: text.to_owned(),
+                },
+            );
+        }
+        had_steps
+    }
+
+    /// The key of the oldest approval that waits.
+    pub fn first_open_approval(&self) -> Option<String> {
+        self.entries
+            .iter()
+            .find(|entry| {
+                matches!(
+                    entry.kind,
+                    Kind::Approval {
+                        state: HermesAnswerState::Open,
+                        ..
+                    }
+                )
+            })
+            .map(|entry| entry.key.clone())
+    }
+
+    /// The Markdown text of a prompt or an answer, for a copy.
+    pub fn source(&self, key: &str) -> Result<String, SourceError> {
+        let entry = self
+            .entries
+            .iter()
+            .find(|entry| entry.key == key)
+            .ok_or(SourceError::NoSuchItem)?;
+        match &entry.kind {
+            Kind::Prompt { text, .. } | Kind::Assistant { text, .. } => Ok(text.clone()),
+            _ => Err(SourceError::NoText),
+        }
+    }
+
+    /// The files that the edits changed, in the order of their first change. An edit whose tool
+    /// call failed does not count.
+    pub fn files(&self, cwd: &str) -> Vec<HermesFile> {
+        let mut files: Vec<HermesFile> = Vec::new();
+        for entry in &self.entries {
+            let Kind::Tool {
+                status,
+                change: Some(change),
+                stats: Some((added, removed)),
+                ..
+            } = &entry.kind
+            else {
+                continue;
+            };
+            if *status == HermesToolStatus::Failed || change.path.is_empty() {
+                continue;
+            }
+            if let Some(file) = files.iter_mut().find(|file| file.path == change.path) {
+                file.added += added;
+                file.removed += removed;
+            } else {
+                files.push(HermesFile {
+                    path: change.path.clone(),
+                    name: relative(&change.path, cwd),
+                    added: *added,
+                    removed: *removed,
+                });
+            }
+        }
+        files
     }
 
     /// Whether the history ends in an open turn: a prompt with no answer, or a tool that runs.
@@ -274,9 +452,8 @@ impl Thread {
         if let Some(index) = self.entries.len().checked_sub(1) {
             let entry = &mut self.entries[index];
             let target = match (&mut entry.kind, which) {
-                (Kind::Prompt { text }, Text::Prompt) | (Kind::Thought { text }, Text::Thought) => {
-                    Some(text)
-                }
+                (Kind::Prompt { text, .. }, Text::Prompt)
+                | (Kind::Thought { text }, Text::Thought) => Some(text),
                 (
                     Kind::Assistant {
                         text,
@@ -298,13 +475,17 @@ impl Thread {
                 } else if text.len() < TEXT_CAP {
                     text.push_str(chunk);
                 }
+                entry.until = entry.until.max(at);
                 self.touch(index);
                 return;
             }
         }
         let text = chunk.to_owned();
         let kind = match which {
-            Text::Prompt => Kind::Prompt { text },
+            Text::Prompt => Kind::Prompt {
+                text,
+                images: Vec::new(),
+            },
             Text::Assistant => Kind::Assistant { text, message },
             Text::Thought => Kind::Thought { text },
         };
@@ -334,6 +515,7 @@ impl Thread {
                     status: HermesToolStatus::Running,
                     output: String::new(),
                     change: None,
+                    stats: None,
                 },
             ),
         };
@@ -344,6 +526,7 @@ impl Thread {
             status,
             output,
             change: current_change,
+            stats,
             ..
         } = &mut self.entries[index].kind
         {
@@ -359,9 +542,13 @@ impl Thread {
             if !texts.is_empty() {
                 *output = cap(texts.join("\n\n"));
             }
-            if change.is_some() {
+            if change.is_some() && *current_change != change {
+                *stats = change.as_ref().map(line_stats);
                 *current_change = change;
             }
+        }
+        if let Some(entry) = self.entries.get_mut(index) {
+            entry.until = entry.until.max(at);
         }
         self.touch(index);
         true
@@ -565,14 +752,15 @@ impl Thread {
         !self.dirty.is_empty() || !self.removed.is_empty() || self.reordered
     }
 
-    /// Renders the items that changed. `streaming`: the last item can still grow.
-    pub fn take_changes(&mut self, streaming: bool) -> Changes {
+    /// Renders the items that changed. `working`: a turn works, so the last item can still
+    /// grow and the open group runs. `now` is the time of the deadlines.
+    pub fn take_changes(&mut self, working: bool, now: i64) -> Changes {
         let last = self.entries.len().checked_sub(1);
         let items = std::mem::take(&mut self.dirty)
             .into_iter()
             .filter_map(|index| {
-                let entry = self.entries.get(index)?;
-                Some(render(entry, streaming && Some(index) == last))
+                self.entries.get(index)?;
+                Some(self.render(index, working && Some(index) == last, working, now))
             })
             .collect();
         let order = std::mem::take(&mut self.reordered)
@@ -675,60 +863,190 @@ fn diff(change: &Change) -> nh_proto::api::rich::Diff {
     ))
 }
 
-fn render(entry: &Entry, streaming: bool) -> HermesItem {
-    let body = match &entry.kind {
-        Kind::Prompt { text } => HermesItemBody::Prompt {
-            markdown: markdown(text),
-        },
-        Kind::Assistant { text, .. } => HermesItemBody::Assistant {
-            markdown: markdown(text),
-            streaming,
-        },
-        Kind::Thought { text } => HermesItemBody::Thought {
-            markdown: markdown(text),
-        },
-        Kind::Tool {
-            title,
-            kind,
-            status,
-            output,
-            change,
-            ..
-        } => HermesItemBody::Tool {
-            title: title.clone(),
-            kind: kind.clone(),
-            status: *status,
-            output: (!output.is_empty()).then(|| markdown(output)),
-            diff: change.as_ref().map(diff),
-        },
-        Kind::Plan { entries } => HermesItemBody::Plan {
-            entries: entries.clone(),
-        },
-        Kind::Approval {
-            request,
-            title,
-            detail,
-            change,
-            options,
-            state,
-            answer,
-            deadline,
-            ..
-        } => HermesItemBody::Approval {
-            request: request.clone(),
-            title: title.clone(),
-            detail: (!detail.is_empty()).then(|| markdown(detail)),
-            diff: change.as_ref().map(diff),
-            options: options.clone(),
-            state: *state,
-            answer: answer.clone(),
-            deadline: Some(Timestamp(*deadline)),
-        },
-        Kind::Notice { text } => HermesItemBody::Notice { text: text.clone() },
-    };
-    HermesItem {
-        id: entry.key.clone(),
-        at: Timestamp(entry.at),
-        body,
+/// The lines that a change adds and removes.
+fn line_stats(change: &Change) -> (u32, u32) {
+    let path = (!change.path.is_empty()).then_some(change.path.as_str());
+    nh_rich::diff::between(&change.old, &change.new, path, None)
+        .files
+        .first()
+        .map_or((0, 0), |file| (file.stats.add, file.stats.del))
+}
+
+/// A path relative to the folder of the chat, or the path when it is outside.
+fn relative(path: &str, cwd: &str) -> String {
+    let base = cwd.trim_end_matches('/');
+    path.strip_prefix(base)
+        .and_then(|rest| rest.strip_prefix('/'))
+        .filter(|rest| !rest.is_empty())
+        .map_or_else(|| path.to_owned(), str::to_owned)
+}
+
+/// A time as a person reads it: "12s", "1m 12s", "1h 4m".
+pub(crate) fn duration(ms: i64) -> String {
+    let seconds = ms.max(0) / 1000;
+    if seconds < 60 {
+        format!("{seconds}s")
+    } else if seconds < 3600 {
+        format!("{}m {}s", seconds / 60, seconds % 60)
+    } else {
+        format!("{}h {}m", seconds / 3600, (seconds % 3600) / 60)
+    }
+}
+
+/// "1 file", "3 files".
+fn count(n: usize, one: &str, many: &str) -> String {
+    if n == 1 {
+        format!("1 {one}")
+    } else {
+        format!("{n} {many}")
+    }
+}
+
+/// What the steps of a group did, for example "Thought for 4s, read 3 files, ran 2 commands".
+fn steps_text(steps: &[&Entry]) -> String {
+    let mut thought = false;
+    // The time of the thoughts of the group, in milliseconds.
+    let mut thinking = 0;
+    let mut counts = [0usize; 6];
+    for step in steps {
+        match &step.kind {
+            Kind::Thought { .. } => {
+                thought = true;
+                thinking += step.until - step.at;
+            }
+            Kind::Tool { kind, .. } => match kind.as_str() {
+                "think" => thought = true,
+                "read" => counts[0] += 1,
+                "edit" | "delete" | "move" => counts[1] += 1,
+                "execute" => counts[2] += 1,
+                "search" => counts[3] += 1,
+                "fetch" => counts[4] += 1,
+                _ => counts[5] += 1,
+            },
+            _ => {}
+        }
+    }
+    let mut parts = Vec::new();
+    if thought {
+        parts.push(if thinking >= 1000 {
+            format!("thought for {}", duration(thinking))
+        } else {
+            "thought".to_owned()
+        });
+    }
+    let words = [
+        ("read", "file", "files"),
+        ("edited", "file", "files"),
+        ("ran", "command", "commands"),
+        ("searched", "time", "times"),
+        ("fetched", "page", "pages"),
+    ];
+    for (n, (verb, one, many)) in counts.iter().zip(words) {
+        if *n > 0 {
+            parts.push(format!("{verb} {}", count(*n, one, many)));
+        }
+    }
+    if counts[5] > 0 {
+        parts.push(count(counts[5], "other step", "other steps"));
+    }
+    let text = parts.join(", ");
+    let mut chars = text.chars();
+    chars.next().map_or_else(String::new, |first| {
+        first.to_uppercase().chain(chars).collect()
+    })
+}
+
+impl Thread {
+    fn render(&self, index: usize, streaming: bool, working: bool, now: i64) -> HermesItem {
+        let entry = &self.entries[index];
+        let body = match &entry.kind {
+            Kind::Prompt { text, images } => HermesItemBody::Prompt {
+                markdown: markdown(text),
+                images: images.clone(),
+            },
+            Kind::Assistant { text, .. } => HermesItemBody::Assistant {
+                markdown: markdown(text),
+                streaming,
+            },
+            Kind::Thought { text } => HermesItemBody::Thought {
+                markdown: markdown(text),
+                title: if entry.until - entry.at >= 1000 {
+                    format!("Thought for {}", duration(entry.until - entry.at))
+                } else {
+                    "Thought".to_owned()
+                },
+            },
+            Kind::Tool {
+                title,
+                kind,
+                status,
+                output,
+                change,
+                ..
+            } => HermesItemBody::Tool {
+                title: title.clone(),
+                kind: kind.clone(),
+                status: *status,
+                output: (!output.is_empty()).then(|| markdown(output)),
+                diff: change.as_ref().map(diff),
+            },
+            Kind::Plan { entries } => HermesItemBody::Plan {
+                entries: entries.clone(),
+            },
+            Kind::Approval {
+                request,
+                title,
+                detail,
+                change,
+                options,
+                state,
+                answer,
+                deadline,
+                ..
+            } => HermesItemBody::Approval {
+                request: request.clone(),
+                title: title.clone(),
+                detail: (!detail.is_empty()).then(|| markdown(detail)),
+                diff: change.as_ref().map(diff),
+                options: options.clone(),
+                state: *state,
+                answer: answer.clone(),
+                deadline: Some(Timestamp(*deadline)),
+                deadline_text: (*state == HermesAnswerState::Open).then(|| {
+                    let seconds = ((deadline - now).max(0) + 999) / 1000;
+                    format!("Hermes denies it in {}:{:02}", seconds / 60, seconds % 60)
+                }),
+            },
+            Kind::Notice { text } => HermesItemBody::Notice { text: text.clone() },
+            Kind::Steps => {
+                let steps: Vec<&Entry> = self.entries[index + 1..]
+                    .iter()
+                    .take_while(|step| step.group == Some(index))
+                    .collect();
+                let tool_runs = steps.iter().any(|step| {
+                    matches!(
+                        step.kind,
+                        Kind::Tool {
+                            status: HermesToolStatus::Running,
+                            ..
+                        }
+                    )
+                });
+                HermesItemBody::Steps {
+                    text: steps_text(&steps),
+                    running: tool_runs || (working && self.open_group == Some(index)),
+                }
+            }
+            Kind::TurnEnd { text } => HermesItemBody::TurnEnd { text: text.clone() },
+        };
+        HermesItem {
+            id: entry.key.clone(),
+            at: Timestamp(entry.at),
+            body,
+            group: entry
+                .group
+                .and_then(|group| self.entries.get(group))
+                .map(|head| head.key.clone()),
+        }
     }
 }

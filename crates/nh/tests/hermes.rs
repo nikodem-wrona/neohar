@@ -2,7 +2,8 @@
 //!
 //! The `hermes` of the test is a bash script that speaks enough ACP: it answers `initialize`,
 //! opens session `s1`, answers a prompt with "pong", asks for an approval when the prompt says
-//! "edit", ends when the prompt says "crash", and sends the history again on `session/resume`. It keeps each line that it reads in
+//! "edit", ends when the prompt says "crash", runs a tool for two seconds when the prompt says
+//! "slow", and sends the history again on `session/resume`. It keeps each line that it reads in
 //! `$HOME/hermes-in`.
 
 mod core_support;
@@ -41,6 +42,11 @@ while IFS= read -r line; do
         send '{"jsonrpc":"2.0","id":0,"method":"session/request_permission","params":{"sessionId":"s1","options":[{"kind":"allow_once","name":"Allow once","optionId":"allow_once"},{"kind":"reject_once","name":"Deny","optionId":"deny"}],"toolCall":{"toolCallId":"edit-approval-1","title":"Approve edit: a.txt","kind":"edit","status":"pending","content":[{"type":"diff","path":"a.txt","newText":"x\n"}]}}}'
         IFS= read -r answer
         printf '%s\n' "$answer" >> "$log"
+      fi
+      if [[ $line == *slow* ]]; then
+        update '{"sessionUpdate":"tool_call","toolCallId":"t1","kind":"read","title":"read a.txt"}'
+        sleep 2
+        update '{"sessionUpdate":"tool_call_update","toolCallId":"t1","status":"completed"}'
       fi
       update '{"sessionUpdate":"agent_message_chunk","messageId":"m1","content":{"type":"text","text":"pong"}}'
       update '{"sessionUpdate":"usage_update","used":15234,"size":500000}'
@@ -369,4 +375,196 @@ async fn a_chat_comes_back_when_hermes_acp_ends() {
             (all.first().map(String::as_str) == Some("prompt:<p>hello</p>")).then_some(())
         })
         .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_prompt_during_a_turn_waits_and_can_be_taken_back() {
+    let (core, folder) = setup();
+    let started = core
+        .call(
+            "hermes.start",
+            json!({"cwd": folder, "prompt": "slow hello"}),
+        )
+        .await;
+    let chat = started["chat"].as_str().expect("a chat id").to_owned();
+    let mut chats = Follower::new(&core, "hermes_chats").await;
+    chats
+        .until("a turn that works", |chats| {
+            chats
+                .items
+                .get(&chat)
+                .and_then(|row| row["turn_text"].as_str())
+                .filter(|text| text.starts_with("Working for "))
+                .map(|_| ())
+        })
+        .await;
+    for (text, id) in [("first later", 2), ("second later", 3)] {
+        core.call(
+            "hermes.prompt",
+            json!({"chat": chat, "text": text, "input_id": id}),
+        )
+        .await;
+    }
+    let queued = chats
+        .until("two queued prompts", |chats| {
+            chats
+                .items
+                .get(&chat)
+                .and_then(|row| row["queued"].as_array().cloned())
+                .filter(|queued| queued.len() == 2)
+        })
+        .await;
+    assert_eq!(queued[0]["text"], "first later");
+    core.call(
+        "hermes.unqueue",
+        json!({"chat": chat, "id": queued[0]["id"]}),
+    )
+    .await;
+    let mut items = Follower::new(&core, &format!("hermes_chat:{chat}")).await;
+    items
+        .until(
+            "the second prompt after the end of the first turn",
+            |items| {
+                // The time of the turn depends on the load of the machine.
+                let all: Vec<String> = summary(items)
+                    .into_iter()
+                    .map(|line| {
+                        if line.starts_with("turn_end:Worked for ") {
+                            "turn_end:Worked for".to_owned()
+                        } else {
+                            line
+                        }
+                    })
+                    .collect();
+                (all == [
+                    "prompt:<p>slow hello</p>",
+                    "steps:Read 1 file",
+                    "tool:read a.txt",
+                    "assistant:<p>pong</p>",
+                    "turn_end:Worked for",
+                    "prompt:<p>second later</p>",
+                    "assistant:<p>pong</p>",
+                ])
+                .then_some(())
+            },
+        )
+        .await;
+    let streaming = items
+        .rows()
+        .iter()
+        .filter(|item| item["body"]["streaming"] == json!(true))
+        .count();
+    assert_eq!(streaming, 0, "no answer streams after the turns");
+    let log = sent(&core);
+    assert!(!log.contains("first later"), "{log}");
+    assert_eq!(log.matches("second later").count(), 1, "{log}");
+
+    let prompt = items.rows()[0]["id"].clone();
+    let copied = core
+        .call(
+            "hermes.copy",
+            json!({"chat": chat, "item": prompt, "return_text": true}),
+        )
+        .await;
+    assert_eq!(copied["text"], "slow hello");
+    let session = core
+        .call("hermes.copy", json!({"chat": chat, "return_text": true}))
+        .await;
+    assert_eq!(session["text"], "s1");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_prompt_sends_its_images_and_the_chat_shows_them() {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+
+    let (core, folder) = setup();
+    let png = [b"\x89PNG\r\n\x1a\n".as_slice(), b"not a real picture"].concat();
+    let data = STANDARD.encode(&png);
+    let started = core
+        .call(
+            "hermes.start",
+            json!({"cwd": folder, "prompt": "look", "images": [{"data": data}]}),
+        )
+        .await;
+    let chat = started["chat"].as_str().expect("a chat id").to_owned();
+    let mut items = Follower::new(&core, &format!("hermes_chat:{chat}")).await;
+    items
+        .until("the answer", |items| {
+            (summary(items) == ["prompt:<p>look</p>", "assistant:<p>pong</p>"]).then_some(())
+        })
+        .await;
+    let images = items.rows()[0]["body"]["images"].clone();
+    let hash = images[0].as_str().expect("a blob hash").to_owned();
+    assert_eq!(images.as_array().map(Vec::len), Some(1), "{images}");
+    let (bytes, mime) = core
+        .handle
+        .blob(&hash)
+        .await
+        .expect("the store answers")
+        .expect("the store keeps the image");
+    assert_eq!((bytes, mime.as_str()), (png.clone(), "image/png"));
+    let log = sent(&core);
+    let prompt = log
+        .lines()
+        .find(|line| line.contains("session/prompt"))
+        .expect("a prompt went to Hermes");
+    let first: Value = serde_json::from_str(prompt).expect("JSON");
+    assert_eq!(
+        first["params"]["prompt"],
+        json!([
+            {"type": "text", "text": "look"},
+            {"type": "image", "mimeType": "image/png", "data": data},
+        ])
+    );
+
+    // An image from the store with no text: only the image goes.
+    core.call(
+        "hermes.prompt",
+        json!({"chat": chat, "text": "", "images": [{"hash": hash}], "input_id": 7}),
+    )
+    .await;
+    items
+        .until("the second answer", |items| {
+            (items.rows().len() == 4).then_some(())
+        })
+        .await;
+    assert_eq!(items.rows()[2]["body"]["images"], json!([hash]));
+    let log = sent(&core);
+    let last = log
+        .lines()
+        .rfind(|line| line.contains("session/prompt"))
+        .expect("a second prompt");
+    let last: Value = serde_json::from_str(last).expect("JSON");
+    assert_eq!(
+        last["params"]["prompt"],
+        json!([{"type": "image", "mimeType": "image/png", "data": data}])
+    );
+
+    // Bytes that are not an image, and a hash that the store does not have, are refused.
+    for (images, says) in [
+        (json!([{"data": STANDARD.encode(b"hello")}]), "not a PNG"),
+        (json!([{"hash": "0".repeat(64)}]), "not in the blob store"),
+        (json!([{"data": data, "hash": hash}]), "data or hash"),
+    ] {
+        let error = core
+            .handle
+            .rpc(
+                "hermes.prompt",
+                json!({"chat": chat, "text": "x", "images": images, "input_id": 8}),
+            )
+            .await
+            .expect_err("the core refuses the image");
+        assert!(format!("{error:?}").contains(says), "{error:?}");
+    }
+    let empty = core
+        .handle
+        .rpc(
+            "hermes.prompt",
+            json!({"chat": chat, "text": " ", "input_id": 9}),
+        )
+        .await;
+    assert!(
+        empty.is_err(),
+        "a prompt with no text and no image is refused"
+    );
 }

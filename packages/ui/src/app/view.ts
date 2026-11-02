@@ -181,6 +181,21 @@ export function createViewState() {
     hermesOpen.set(false);
     unfold();
   };
+  /** Closes the Git view, the Workflows view or the Hermes view, so that the panes show. */
+  const showPanes = (): void => {
+    closeGit();
+    closeWorkflows();
+    closeHermes();
+  };
+  /**
+   * Shows a tab of the drawer. The inbox is about the agents, so it closes a view that covers
+   * them.
+   */
+  const showDrawer = (tab: DrawerTab): void => {
+    if (tab === 'inbox') showPanes();
+    drawerTab.set(tab);
+    drawerOpen.set(true);
+  };
   return {
     /** The widths of the left column and of the drawer. A drag of their rule changes them. */
     columns: columns as Source<Columns>,
@@ -231,8 +246,7 @@ export function createViewState() {
         renaming.set({ kind: 'workspace', id: shown.workspace, place: 'left' });
         leftOpen.set(true);
       } else if (id === 'inbox.open') {
-        drawerTab.set('inbox');
-        drawerOpen.set(true);
+        showDrawer('inbox');
       } else if (id === 'git.open') {
         if (gitOpen.get()) closeGit();
         else openGit();
@@ -266,11 +280,16 @@ export function createViewState() {
     drawerOpen,
     drawerTab,
     passNext,
-    /** Shows a tab of the drawer, and opens the drawer if it is closed. */
-    showDrawer(tab: DrawerTab): void {
-      drawerTab.set(tab);
-      drawerOpen.set(true);
-    },
+    /**
+     * Shows a tab of the drawer, and opens the drawer if it is closed. The inbox also closes the
+     * Git view, the Workflows view or the Hermes view.
+     */
+    showDrawer,
+    /**
+     * Closes the view that covers the panes. A click on an agent (a strip of the board, Open on a
+     * card) calls it before it shows the pane.
+     */
+    showPanes,
     /**
      * The Git view covers the panes in the middle of the window. While it shows, the left column
      * and the drawer are folded to their rails, and they open again when it closes.

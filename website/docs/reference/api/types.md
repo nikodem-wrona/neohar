@@ -1,6 +1,6 @@
 ---
 title: "Types"
-description: "Every one of the 494 named types of the API contract, with fields and the places that use it."
+description: "Every one of the 500 named types of the API contract, with fields and the places that use it."
 sidebar_position: 7
 toc_max_heading_level: 2
 ---
@@ -12,7 +12,7 @@ Do not edit it by hand. Change the source and run `bun run gen` in `website/`.
 
 :::
 
-The contract names 494 types. They are Rust types in `nh-proto` (behind its `api` feature) with `serde` and `schemars::JsonSchema`, and `mise run gen:api` turns the same schema into TypeScript in [`packages/transport/src/generated.ts`](https://github.com/nikodem-wrona/neohar/blob/main/packages/transport/src/generated.ts).
+The contract names 500 types. They are Rust types in `nh-proto` (behind its `api` feature) with `serde` and `schemars::JsonSchema`, and `mise run gen:api` turns the same schema into TypeScript in [`packages/transport/src/generated.ts`](https://github.com/nikodem-wrona/neohar/blob/main/packages/transport/src/generated.ts).
 
 Jump to a letter: [A](#letter-a) · [B](#letter-b) · [C](#letter-c) · [D](#letter-d) · [E](#letter-e) · [F](#letter-f) · [G](#letter-g) · [H](#letter-h) · [I](#letter-i) · [J](#letter-j) · [K](#letter-k) · [L](#letter-l) · [M](#letter-m) · [N](#letter-n) · [P](#letter-p) · [Q](#letter-q) · [R](#letter-r) · [S](#letter-s) · [T](#letter-t) · [U](#letter-u) · [V](#letter-v) · [W](#letter-w)
 
@@ -669,7 +669,7 @@ The ULID of a hermes chat, as 26 characters.
 
 Type: string. Pattern: `^[0-9A-HJKMNP-TV-Z]{26}$`.
 
-**Used by:** [`HermesAnswer`](/docs/reference/api/types#hermesanswer), [`HermesChatEvent`](/docs/reference/api/types#hermeschatevent), [`HermesChatRef`](/docs/reference/api/types#hermeschatref), [`HermesChatValue`](/docs/reference/api/types#hermeschatvalue), [`HermesPrompt`](/docs/reference/api/types#hermesprompt), [`HermesSet`](/docs/reference/api/types#hermesset), [`HermesStarted`](/docs/reference/api/types#hermesstarted)
+**Used by:** [`HermesAnswer`](/docs/reference/api/types#hermesanswer), [`HermesChatEvent`](/docs/reference/api/types#hermeschatevent), [`HermesChatRef`](/docs/reference/api/types#hermeschatref), [`HermesChatValue`](/docs/reference/api/types#hermeschatvalue), [`HermesCopy`](/docs/reference/api/types#hermescopy), [`HermesPrompt`](/docs/reference/api/types#hermesprompt), [`HermesSet`](/docs/reference/api/types#hermesset), [`HermesStarted`](/docs/reference/api/types#hermesstarted), [`HermesUnqueue`](/docs/reference/api/types#hermesunqueue)
 
 ### `CheckStatus` {#checkstatus}
 
@@ -772,7 +772,7 @@ Sets a value in `config.toml`. The file keeps its comments and its order. A `nul
 |---|---|---|---|
 | `text` | string \| `null` |  |  |
 
-**Rust:** [`crates/nh-proto/src/api/calls/pane.rs`](https://github.com/nikodem-wrona/neohar/blob/main/crates/nh-proto/src/api/calls/pane.rs#L204) · **Used by:** [`pane.copy`](/docs/reference/api/methods/pane#pane-copy), [`pane.clipboard_allow`](/docs/reference/api/methods/pane#pane-clipboard-allow), [`fs.copy_path`](/docs/reference/api/methods/fs#fs-copy-path)
+**Rust:** [`crates/nh-proto/src/api/calls/pane.rs`](https://github.com/nikodem-wrona/neohar/blob/main/crates/nh-proto/src/api/calls/pane.rs#L204) · **Used by:** [`pane.copy`](/docs/reference/api/methods/pane#pane-copy), [`pane.clipboard_allow`](/docs/reference/api/methods/pane#pane-clipboard-allow), [`fs.copy_path`](/docs/reference/api/methods/fs#fs-copy-path), [`hermes.copy`](/docs/reference/api/methods/hermes#hermes-copy)
 
 ### `Cursor` {#cursor}
 
@@ -2213,7 +2213,7 @@ Finds the harnesses again and asks each one for its login state now. The call re
 | `option` | string | yes | The `id` of one of its options. |
 | `request` | string | yes | The `request` of the approval item. |
 
-**Rust:** [`crates/nh-proto/src/api/calls/hermes.rs`](https://github.com/nikodem-wrona/neohar/blob/main/crates/nh-proto/src/api/calls/hermes.rs#L51) · **Used by:** [`hermes.answer`](/docs/reference/api/methods/hermes#hermes-answer)
+**Rust:** [`crates/nh-proto/src/api/calls/hermes.rs`](https://github.com/nikodem-wrona/neohar/blob/main/crates/nh-proto/src/api/calls/hermes.rs#L70) · **Used by:** [`hermes.answer`](/docs/reference/api/methods/hermes#hermes-answer)
 
 ### `HermesAnswerState` {#hermesanswerstate}
 
@@ -2224,7 +2224,7 @@ Finds the harnesses again and asks each one for its login state now. The call re
 | `"expired"` | The deadline went by, and Hermes denied the request. |
 | `"gone"` | The request ended without an answer of neohar: the turn was cancelled, or `hermes acp` stopped. |
 
-**Rust:** [`crates/nh-proto/src/api/model.rs`](https://github.com/nikodem-wrona/neohar/blob/main/crates/nh-proto/src/api/model.rs#L1534) · **Used by:** [`HermesItemBody`](/docs/reference/api/types#hermesitembody)
+**Rust:** [`crates/nh-proto/src/api/model.rs`](https://github.com/nikodem-wrona/neohar/blob/main/crates/nh-proto/src/api/model.rs#L1585) · **Used by:** [`HermesItemBody`](/docs/reference/api/types#hermesitembody)
 
 ### `HermesChatEvent` {#hermeschatevent}
 
@@ -2243,7 +2243,7 @@ The payload of `hermes.chat_started` and `hermes.chat_closed`.
 |---|---|---|---|
 | `chat` | [`ChatId`](/docs/reference/api/types#chatid) | yes |  |
 
-**Rust:** [`crates/nh-proto/src/api/calls/hermes.rs`](https://github.com/nikodem-wrona/neohar/blob/main/crates/nh-proto/src/api/calls/hermes.rs#L40) · **Used by:** [`hermes.cancel`](/docs/reference/api/methods/hermes#hermes-cancel), [`hermes.retry`](/docs/reference/api/methods/hermes#hermes-retry), [`hermes.close`](/docs/reference/api/methods/hermes#hermes-close)
+**Rust:** [`crates/nh-proto/src/api/calls/hermes.rs`](https://github.com/nikodem-wrona/neohar/blob/main/crates/nh-proto/src/api/calls/hermes.rs#L54) · **Used by:** [`hermes.cancel`](/docs/reference/api/methods/hermes#hermes-cancel), [`hermes.retry`](/docs/reference/api/methods/hermes#hermes-retry), [`hermes.close`](/docs/reference/api/methods/hermes#hermes-close)
 
 ### `HermesChatState` {#hermeschatstate}
 
@@ -2269,9 +2269,14 @@ One of these forms:
 
 | Field | Type | Required | Description |
 |---|---|---|---|
+| `approval` | string \| `null` |  | The item id of the oldest approval that waits. The view pins it above the field. |
+| `context_percent` | integer (uint8) \| `null` |  | The part of the context window in use, 0 to 100. |
 | `context_text` | string \| `null` |  | The context window as a person reads it, for example "15k of 500k tokens". |
 | `cwd` | string | yes | The folder in which Hermes works. |
 | `error` | string \| `null` |  |  |
+| `files` | [`HermesFile`](/docs/reference/api/types#hermesfile)[] |  | The files that the edits of the chat changed, in the order of their first change. |
+| `files_text` | string \| `null` |  | The files as a person reads them, for example "2 files changed". |
+| `folder` | string |  | The name of the folder, for the heading of its group in the list. The core orders the chats by folder (the folder with the newest chat first), then the newest first. Default: `""`. |
 | `guessed` | boolean |  | The state of the turn is a guess: the core found the turn when it resumed the session, and ACP tells the end of a turn only to the client that sent the prompt. Default: `false`. |
 | `id` | [`ChatId`](/docs/reference/api/types#chatid) | yes |  |
 | `mode` | string \| `null` |  |  |
@@ -2279,13 +2284,15 @@ One of these forms:
 | `models` | [`HermesChoice`](/docs/reference/api/types#hermeschoice)[] |  |  |
 | `modes` | [`HermesChoice`](/docs/reference/api/types#hermeschoice)[] |  |  |
 | `pending` | integer (uint32) |  | The approvals that wait. Default: `0`. |
+| `queued` | [`HermesQueued`](/docs/reference/api/types#hermesqueued)[] |  | The prompts that wait for the end of the turn, oldest first. |
 | `session` | string \| `null` |  | The session id of Hermes, after `session/new`. |
 | `started_at` | [`Timestamp`](/docs/reference/api/types#timestamp) | yes |  |
 | `state` | [`HermesChatState`](/docs/reference/api/types#hermeschatstate) | yes |  |
 | `time_text` | string | yes | The start as a person reads it, for example "14:12" or "Oct 31". |
 | `title` | string | yes | The title that Hermes gave the session, or the folder name before the first prompt. |
+| `turn_text` | string \| `null` |  | The turn that works, as a person reads it: "Working for 42s", or "Working" when the core does not know when it started. |
 
-**Rust:** [`crates/nh-proto/src/api/model.rs`](https://github.com/nikodem-wrona/neohar/blob/main/crates/nh-proto/src/api/model.rs#L1467) · **Used by:** [projection `hermes_chats`](/docs/reference/api/projections#hermes-chats)
+**Rust:** [`crates/nh-proto/src/api/model.rs`](https://github.com/nikodem-wrona/neohar/blob/main/crates/nh-proto/src/api/model.rs#L1495) · **Used by:** [projection `hermes_chats`](/docs/reference/api/projections#hermes-chats)
 
 ### `HermesChoice` {#hermeschoice}
 
@@ -2293,10 +2300,46 @@ A model or a mode that the session offers.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
+| `group` | string \| `null` |  | The group of the choice in a list, for example the provider of a model. The core orders the choices so that each group is together. |
 | `id` | string | yes |  |
 | `name` | string | yes |  |
+| `short` | string \| `null` |  | The short name for a button, for example "gpt-5.5" for "ChatGPT or Codex Subscription · gpt-5.5". |
 
 **Rust:** [`crates/nh-proto/src/api/model.rs`](https://github.com/nikodem-wrona/neohar/blob/main/crates/nh-proto/src/api/model.rs#L1460) · **Used by:** [`HermesChatValue`](/docs/reference/api/types#hermeschatvalue)
+
+### `HermesCopy` {#hermescopy}
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `chat` | [`ChatId`](/docs/reference/api/types#chatid) | yes |  |
+| `item` | string \| `null` |  | The id of a prompt or an answer of the chat. Without it, the core copies the session id of Hermes. |
+| `return_text` | boolean |  | Give the text back and do not write the clipboard (a phone writes its own). Default: `false`. |
+
+**Rust:** [`crates/nh-proto/src/api/calls/hermes.rs`](https://github.com/nikodem-wrona/neohar/blob/main/crates/nh-proto/src/api/calls/hermes.rs#L78) · **Used by:** [`hermes.copy`](/docs/reference/api/methods/hermes#hermes-copy)
+
+### `HermesFile` {#hermesfile}
+
+A file that the chat changed, with the lines that its edits added and removed.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `added` | integer (uint32) | yes |  |
+| `name` | string | yes | The path relative to the folder of the chat, for a row. |
+| `path` | string | yes | The absolute path. |
+| `removed` | integer (uint32) | yes |  |
+
+**Rust:** [`crates/nh-proto/src/api/model.rs`](https://github.com/nikodem-wrona/neohar/blob/main/crates/nh-proto/src/api/model.rs#L1484) · **Used by:** [`HermesChatValue`](/docs/reference/api/types#hermeschatvalue)
+
+### `HermesImageInput` {#hermesimageinput}
+
+An image of a prompt: PNG, JPEG, GIF or WebP, at most 10 MiB. The core keeps it in the blob store, shows it with the prompt, and sends it to Hermes. Give `data` or `hash`.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `data` | string \| `null` |  | The bytes of the image in base64. |
+| `hash` | string \| `null` |  | The hash of an image of the blob store, for example of a prompt that waited. |
+
+**Rust:** [`crates/nh-proto/src/api/calls/hermes.rs`](https://github.com/nikodem-wrona/neohar/blob/main/crates/nh-proto/src/api/calls/hermes.rs#L41) · **Used by:** [`HermesPrompt`](/docs/reference/api/types#hermesprompt), [`HermesStart`](/docs/reference/api/types#hermesstart)
 
 ### `HermesItem` {#hermesitem}
 
@@ -2306,9 +2349,10 @@ A model or a mode that the session offers.
 |---|---|---|---|
 | `at` | [`Timestamp`](/docs/reference/api/types#timestamp) | yes |  |
 | `body` | [`HermesItemBody`](/docs/reference/api/types#hermesitembody) | yes |  |
+| `group` | string \| `null` |  | The id of the `steps` item that this step belongs to. |
 | `id` | string | yes |  |
 
-**Rust:** [`crates/nh-proto/src/api/model.rs`](https://github.com/nikodem-wrona/neohar/blob/main/crates/nh-proto/src/api/model.rs#L1589) · **Used by:** [projection `hermes_chat`](/docs/reference/api/projections#hermes-chat)
+**Rust:** [`crates/nh-proto/src/api/model.rs`](https://github.com/nikodem-wrona/neohar/blob/main/crates/nh-proto/src/api/model.rs#L1666) · **Used by:** [projection `hermes_chat`](/docs/reference/api/projections#hermes-chat)
 
 ### `HermesItemBody` {#hermesitembody}
 
@@ -2318,8 +2362,19 @@ One of these forms:
 
 | Field | Type | Required | Description |
 |---|---|---|---|
+| `images` | string[] |  | The blob hashes of its images (`nh://blob/<hash>`). A session that the core resumed has none: Hermes sends back only the text. |
 | `markdown` | [`Markdown`](/docs/reference/api/types#markdown) | yes |  |
 | `type` | `"prompt"` | yes |  |
+
+#### `type: "steps"`
+
+The steps that follow, up to the next item that is not a step: tool calls and thoughts. Each one names this item in its `group`.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `running` | boolean |  | A step still runs. Default: `false`. |
+| `text` | string | yes | What the steps did, for example "Read 3 files, ran 2 commands". |
+| `type` | `"steps"` | yes |  |
 
 #### `type: "assistant"`
 
@@ -2334,6 +2389,7 @@ One of these forms:
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `markdown` | [`Markdown`](/docs/reference/api/types#markdown) | yes |  |
+| `title` | string |  | "Thought for 12s", or "Thought" when the time is not known. Default: `""`. |
 | `type` | `"thought"` | yes |  |
 
 #### `type: "tool"`
@@ -2360,6 +2416,7 @@ One of these forms:
 |---|---|---|---|
 | `answer` | string \| `null` |  | The label of the option that went to Hermes. |
 | `deadline` | [`Timestamp`](/docs/reference/api/types#timestamp) \| `null` |  | When Hermes denies the request if nobody answers (`approvals.timeout`). |
+| `deadline_text` | string \| `null` |  | The deadline of an open approval as a person reads it, for example "Hermes denies it in 4:32". The core updates it each second. |
 | `detail` | [`Markdown`](/docs/reference/api/types#markdown) \| `null` |  |  |
 | `diff` | [`Diff`](/docs/reference/api/types#diff) \| `null` |  |  |
 | `options` | [`HermesOption`](/docs/reference/api/types#hermesoption)[] | yes |  |
@@ -2375,7 +2432,16 @@ One of these forms:
 | `text` | string | yes |  |
 | `type` | `"notice"` | yes |  |
 
-**Rust:** [`crates/nh-proto/src/api/model.rs`](https://github.com/nikodem-wrona/neohar/blob/main/crates/nh-proto/src/api/model.rs#L1547) · **Used by:** [`HermesItem`](/docs/reference/api/types#hermesitem)
+#### `type: "turn_end"`
+
+The end of a turn that had steps, for example "Worked for 1m 12s".
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `text` | string | yes |  |
+| `type` | `"turn_end"` | yes |  |
+
+**Rust:** [`crates/nh-proto/src/api/model.rs`](https://github.com/nikodem-wrona/neohar/blob/main/crates/nh-proto/src/api/model.rs#L1598) · **Used by:** [`HermesItem`](/docs/reference/api/types#hermesitem)
 
 ### `HermesOption` {#hermesoption}
 
@@ -2387,7 +2453,7 @@ An option of an approval, as Hermes gives it.
 | `id` | string | yes |  |
 | `label` | string | yes |  |
 
-**Rust:** [`crates/nh-proto/src/api/model.rs`](https://github.com/nikodem-wrona/neohar/blob/main/crates/nh-proto/src/api/model.rs#L1525) · **Used by:** [`HermesItemBody`](/docs/reference/api/types#hermesitembody)
+**Rust:** [`crates/nh-proto/src/api/model.rs`](https://github.com/nikodem-wrona/neohar/blob/main/crates/nh-proto/src/api/model.rs#L1576) · **Used by:** [`HermesItemBody`](/docs/reference/api/types#hermesitembody)
 
 ### `HermesPlanEntry` {#hermesplanentry}
 
@@ -2398,23 +2464,36 @@ One step of the plan of a turn (the `todo` tool of Hermes).
 | `status` | [`HermesPlanStatus`](/docs/reference/api/types#hermesplanstatus) | yes |  |
 | `text` | string | yes |  |
 
-**Rust:** [`crates/nh-proto/src/api/model.rs`](https://github.com/nikodem-wrona/neohar/blob/main/crates/nh-proto/src/api/model.rs#L1519) · **Used by:** [`HermesItemBody`](/docs/reference/api/types#hermesitembody)
+**Rust:** [`crates/nh-proto/src/api/model.rs`](https://github.com/nikodem-wrona/neohar/blob/main/crates/nh-proto/src/api/model.rs#L1570) · **Used by:** [`HermesItemBody`](/docs/reference/api/types#hermesitembody)
 
 ### `HermesPlanStatus` {#hermesplanstatus}
 
 Values: `"pending"`, `"in_progress"`, `"completed"`.
 
-**Rust:** [`crates/nh-proto/src/api/model.rs`](https://github.com/nikodem-wrona/neohar/blob/main/crates/nh-proto/src/api/model.rs#L1512) · **Used by:** [`HermesPlanEntry`](/docs/reference/api/types#hermesplanentry)
+**Rust:** [`crates/nh-proto/src/api/model.rs`](https://github.com/nikodem-wrona/neohar/blob/main/crates/nh-proto/src/api/model.rs#L1563) · **Used by:** [`HermesPlanEntry`](/docs/reference/api/types#hermesplanentry)
 
 ### `HermesPrompt` {#hermesprompt}
 
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `chat` | [`ChatId`](/docs/reference/api/types#chatid) | yes |  |
+| `images` | [`HermesImageInput`](/docs/reference/api/types#hermesimageinput)[] |  | At most 10 images. |
 | `input_id` | integer (uint64) | yes | A second call with the same id sends nothing. |
+| `text` | string |  | The text. It can be empty when the prompt has images. Default: `""`. |
+
+**Rust:** [`crates/nh-proto/src/api/calls/hermes.rs`](https://github.com/nikodem-wrona/neohar/blob/main/crates/nh-proto/src/api/calls/hermes.rs#L58) · **Used by:** [`hermes.prompt`](/docs/reference/api/methods/hermes#hermes-prompt)
+
+### `HermesQueued` {#hermesqueued}
+
+A prompt that waits for the end of the turn before it goes to Hermes. Until then, `hermes.unqueue` can take it back.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `id` | string | yes |  |
+| `images` | string[] |  | The blob hashes of its images (`nh://blob/<hash>`). |
 | `text` | string | yes |  |
 
-**Rust:** [`crates/nh-proto/src/api/calls/hermes.rs`](https://github.com/nikodem-wrona/neohar/blob/main/crates/nh-proto/src/api/calls/hermes.rs#L44) · **Used by:** [`hermes.prompt`](/docs/reference/api/methods/hermes#hermes-prompt)
+**Rust:** [`crates/nh-proto/src/api/model.rs`](https://github.com/nikodem-wrona/neohar/blob/main/crates/nh-proto/src/api/model.rs#L1475) · **Used by:** [`HermesChatValue`](/docs/reference/api/types#hermeschatvalue)
 
 ### `HermesSet` {#hermesset}
 
@@ -2424,13 +2503,14 @@ Values: `"pending"`, `"in_progress"`, `"completed"`.
 | `mode` | string \| `null` |  | The id of a mode of the chat. |
 | `model` | string \| `null` |  | The id of a model of the chat. |
 
-**Rust:** [`crates/nh-proto/src/api/calls/hermes.rs`](https://github.com/nikodem-wrona/neohar/blob/main/crates/nh-proto/src/api/calls/hermes.rs#L59) · **Used by:** [`hermes.set`](/docs/reference/api/methods/hermes#hermes-set)
+**Rust:** [`crates/nh-proto/src/api/calls/hermes.rs`](https://github.com/nikodem-wrona/neohar/blob/main/crates/nh-proto/src/api/calls/hermes.rs#L95) · **Used by:** [`hermes.set`](/docs/reference/api/methods/hermes#hermes-set)
 
 ### `HermesStart` {#hermesstart}
 
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `cwd` | string | yes | The absolute path of the folder in which Hermes works. |
+| `images` | [`HermesImageInput`](/docs/reference/api/types#hermesimageinput)[] |  | The images of the first prompt. |
 | `prompt` | string \| `null` |  | The first prompt. |
 
 **Rust:** [`crates/nh-proto/src/api/calls/hermes.rs`](https://github.com/nikodem-wrona/neohar/blob/main/crates/nh-proto/src/api/calls/hermes.rs#L28) · **Used by:** [`hermes.start`](/docs/reference/api/methods/hermes#hermes-start)
@@ -2441,7 +2521,7 @@ Values: `"pending"`, `"in_progress"`, `"completed"`.
 |---|---|---|---|
 | `chat` | [`ChatId`](/docs/reference/api/types#chatid) | yes |  |
 
-**Rust:** [`crates/nh-proto/src/api/calls/hermes.rs`](https://github.com/nikodem-wrona/neohar/blob/main/crates/nh-proto/src/api/calls/hermes.rs#L36) · **Used by:** [`hermes.start`](/docs/reference/api/methods/hermes#hermes-start)
+**Rust:** [`crates/nh-proto/src/api/calls/hermes.rs`](https://github.com/nikodem-wrona/neohar/blob/main/crates/nh-proto/src/api/calls/hermes.rs#L50) · **Used by:** [`hermes.start`](/docs/reference/api/methods/hermes#hermes-start)
 
 ### `HermesStatus` {#hermesstatus}
 
@@ -2461,7 +2541,16 @@ Values: `"pending"`, `"in_progress"`, `"completed"`.
 
 Values: `"running"`, `"done"`, `"failed"`.
 
-**Rust:** [`crates/nh-proto/src/api/model.rs`](https://github.com/nikodem-wrona/neohar/blob/main/crates/nh-proto/src/api/model.rs#L1504) · **Used by:** [`HermesItemBody`](/docs/reference/api/types#hermesitembody)
+**Rust:** [`crates/nh-proto/src/api/model.rs`](https://github.com/nikodem-wrona/neohar/blob/main/crates/nh-proto/src/api/model.rs#L1555) · **Used by:** [`HermesItemBody`](/docs/reference/api/types#hermesitembody)
+
+### `HermesUnqueue` {#hermesunqueue}
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `chat` | [`ChatId`](/docs/reference/api/types#chatid) | yes |  |
+| `id` | string | yes | The `id` of an entry of `queued`. |
+
+**Rust:** [`crates/nh-proto/src/api/calls/hermes.rs`](https://github.com/nikodem-wrona/neohar/blob/main/crates/nh-proto/src/api/calls/hermes.rs#L89) · **Used by:** [`hermes.unqueue`](/docs/reference/api/methods/hermes#hermes-unqueue)
 
 ### `Hunk` {#hunk}
 
@@ -5372,7 +5461,7 @@ The single view of a window. With `single`, the window draws only its focused pa
 | `node` | string | yes |  |
 | `window` | [`WindowId`](/docs/reference/api/types#windowid) \| `null` |  | The window that selects the new tab. |
 
-**Rust:** [`crates/nh-proto/src/api/calls/workflow.rs`](https://github.com/nikodem-wrona/neohar/blob/main/crates/nh-proto/src/api/calls/workflow.rs#L268) · **Used by:** [`workflow.continue`](/docs/reference/api/methods/workflow#workflow-continue)
+**Rust:** [`crates/nh-proto/src/api/calls/workflow.rs`](https://github.com/nikodem-wrona/neohar/blob/main/crates/nh-proto/src/api/calls/workflow.rs#L286) · **Used by:** [`workflow.continue`](/docs/reference/api/methods/workflow#workflow-continue)
 
 ### `WorkflowCopied` {#workflowcopied}
 
@@ -5382,7 +5471,7 @@ The result of `workflow.copy_to_folder`.
 |---|---|---|---|
 | `path` | string | yes | The absolute path of the copy. |
 
-**Rust:** [`crates/nh-proto/src/api/calls/workflow.rs`](https://github.com/nikodem-wrona/neohar/blob/main/crates/nh-proto/src/api/calls/workflow.rs#L285) · **Used by:** [`workflow.copy_to_folder`](/docs/reference/api/methods/workflow#workflow-copy-to-folder)
+**Rust:** [`crates/nh-proto/src/api/calls/workflow.rs`](https://github.com/nikodem-wrona/neohar/blob/main/crates/nh-proto/src/api/calls/workflow.rs#L303) · **Used by:** [`workflow.copy_to_folder`](/docs/reference/api/methods/workflow#workflow-copy-to-folder)
 
 ### `WorkflowCreate` {#workflowcreate}
 
@@ -5393,7 +5482,7 @@ The result of `workflow.copy_to_folder`.
 | `name` | string | yes |  |
 | `preset` | string \| `null` |  | A preset workflow of `workflow.presets`, for example `review`. Without it, the workflow has only the trigger. |
 
-**Rust:** [`crates/nh-proto/src/api/calls/workflow.rs`](https://github.com/nikodem-wrona/neohar/blob/main/crates/nh-proto/src/api/calls/workflow.rs#L120) · **Used by:** [`workflow.create`](/docs/reference/api/methods/workflow#workflow-create)
+**Rust:** [`crates/nh-proto/src/api/calls/workflow.rs`](https://github.com/nikodem-wrona/neohar/blob/main/crates/nh-proto/src/api/calls/workflow.rs#L135) · **Used by:** [`workflow.create`](/docs/reference/api/methods/workflow#workflow-create)
 
 ### `WorkflowExecute` {#workflowexecute}
 
@@ -5407,7 +5496,7 @@ The result of `workflow.copy_to_folder`.
 | `notes` | string \| `null` |  | What the person built and why. `{{start.notes}}` gives it to a prompt. |
 | `workflow` | string | yes |  |
 
-**Rust:** [`crates/nh-proto/src/api/calls/workflow.rs`](https://github.com/nikodem-wrona/neohar/blob/main/crates/nh-proto/src/api/calls/workflow.rs#L191) · **Used by:** [`workflow.execute`](/docs/reference/api/methods/workflow#workflow-execute)
+**Rust:** [`crates/nh-proto/src/api/calls/workflow.rs`](https://github.com/nikodem-wrona/neohar/blob/main/crates/nh-proto/src/api/calls/workflow.rs#L206) · **Used by:** [`workflow.execute`](/docs/reference/api/methods/workflow#workflow-execute)
 
 ### `WorkflowExecuted` {#workflowexecuted}
 
@@ -5418,7 +5507,7 @@ The result of `workflow.execute`.
 | `execution` | [`ExecutionId`](/docs/reference/api/types#executionid) | yes |  |
 | `label` | string | yes | The name of the execution, for example "Review 3". |
 
-**Rust:** [`crates/nh-proto/src/api/calls/workflow.rs`](https://github.com/nikodem-wrona/neohar/blob/main/crates/nh-proto/src/api/calls/workflow.rs#L207) · **Used by:** [`workflow.execute`](/docs/reference/api/methods/workflow#workflow-execute)
+**Rust:** [`crates/nh-proto/src/api/calls/workflow.rs`](https://github.com/nikodem-wrona/neohar/blob/main/crates/nh-proto/src/api/calls/workflow.rs#L222) · **Used by:** [`workflow.execute`](/docs/reference/api/methods/workflow#workflow-execute)
 
 ### `WorkflowExecutionEvent` {#workflowexecutionevent}
 
@@ -5440,7 +5529,7 @@ The result of `workflow.executions`.
 |---|---|---|---|
 | `executions` | [`ExecutionValue`](/docs/reference/api/types#executionvalue)[] | yes |  |
 
-**Rust:** [`crates/nh-proto/src/api/calls/workflow.rs`](https://github.com/nikodem-wrona/neohar/blob/main/crates/nh-proto/src/api/calls/workflow.rs#L231) · **Used by:** [`workflow.executions`](/docs/reference/api/methods/workflow#workflow-executions)
+**Rust:** [`crates/nh-proto/src/api/calls/workflow.rs`](https://github.com/nikodem-wrona/neohar/blob/main/crates/nh-proto/src/api/calls/workflow.rs#L246) · **Used by:** [`workflow.executions`](/docs/reference/api/methods/workflow#workflow-executions)
 
 ### `WorkflowExecutionRef` {#workflowexecutionref}
 
@@ -5450,7 +5539,7 @@ The result of `workflow.executions`.
 |---|---|---|---|
 | `execution` | [`ExecutionId`](/docs/reference/api/types#executionid) | yes |  |
 
-**Rust:** [`crates/nh-proto/src/api/calls/workflow.rs`](https://github.com/nikodem-wrona/neohar/blob/main/crates/nh-proto/src/api/calls/workflow.rs#L236) · **Used by:** [`workflow.execution`](/docs/reference/api/methods/workflow#workflow-execution), [`workflow.cancel`](/docs/reference/api/methods/workflow#workflow-cancel), [`workflow.copy_to_folder`](/docs/reference/api/methods/workflow#workflow-copy-to-folder)
+**Rust:** [`crates/nh-proto/src/api/calls/workflow.rs`](https://github.com/nikodem-wrona/neohar/blob/main/crates/nh-proto/src/api/calls/workflow.rs#L251) · **Used by:** [`workflow.execution`](/docs/reference/api/methods/workflow#workflow-execution), [`workflow.cancel`](/docs/reference/api/methods/workflow#workflow-cancel), [`workflow.copy_to_folder`](/docs/reference/api/methods/workflow#workflow-copy-to-folder)
 
 ### `WorkflowExecutionShown` {#workflowexecutionshown}
 
@@ -5460,8 +5549,9 @@ The result of `workflow.execution`: the execution and the graph that it runs.
 |---|---|---|---|
 | `execution` | [`ExecutionValue`](/docs/reference/api/types#executionvalue) | yes |  |
 | `graph` | [`WorkflowGraph`](/docs/reference/api/types#workflowgraph) | yes |  |
+| `stages` | [`WorkflowStage`](/docs/reference/api/types#workflowstage)[] |  | The stages of the graph, as in `WorkflowShown`. Default: `[]`. |
 
-**Rust:** [`crates/nh-proto/src/api/calls/workflow.rs`](https://github.com/nikodem-wrona/neohar/blob/main/crates/nh-proto/src/api/calls/workflow.rs#L241) · **Used by:** [`workflow.execution`](/docs/reference/api/methods/workflow#workflow-execution)
+**Rust:** [`crates/nh-proto/src/api/calls/workflow.rs`](https://github.com/nikodem-wrona/neohar/blob/main/crates/nh-proto/src/api/calls/workflow.rs#L256) · **Used by:** [`workflow.execution`](/docs/reference/api/methods/workflow#workflow-execution)
 
 ### `WorkflowExecutions` {#workflowexecutions}
 
@@ -5471,7 +5561,7 @@ The result of `workflow.execution`: the execution and the graph that it runs.
 |---|---|---|---|
 | `folder` | string \| `null` |  | Only the executions in this folder. |
 
-**Rust:** [`crates/nh-proto/src/api/calls/workflow.rs`](https://github.com/nikodem-wrona/neohar/blob/main/crates/nh-proto/src/api/calls/workflow.rs#L224) · **Used by:** [`workflow.executions`](/docs/reference/api/methods/workflow#workflow-executions)
+**Rust:** [`crates/nh-proto/src/api/calls/workflow.rs`](https://github.com/nikodem-wrona/neohar/blob/main/crates/nh-proto/src/api/calls/workflow.rs#L239) · **Used by:** [`workflow.executions`](/docs/reference/api/methods/workflow#workflow-executions)
 
 ### `WorkflowFacts` {#workflowfacts}
 
@@ -5484,7 +5574,7 @@ The facts of a folder for an execution.
 | `folder` | string | yes |  |
 | `repo` | string \| `null` |  | The root of the git worktree that holds the folder. |
 
-**Rust:** [`crates/nh-proto/src/api/calls/workflow.rs`](https://github.com/nikodem-wrona/neohar/blob/main/crates/nh-proto/src/api/calls/workflow.rs#L178) · **Used by:** [`workflow.facts`](/docs/reference/api/methods/workflow#workflow-facts)
+**Rust:** [`crates/nh-proto/src/api/calls/workflow.rs`](https://github.com/nikodem-wrona/neohar/blob/main/crates/nh-proto/src/api/calls/workflow.rs#L193) · **Used by:** [`workflow.facts`](/docs/reference/api/methods/workflow#workflow-facts)
 
 ### `WorkflowFactsGet` {#workflowfactsget}
 
@@ -5494,7 +5584,7 @@ The facts of a folder for an execution.
 |---|---|---|---|
 | `folder` | string | yes | An absolute path. |
 
-**Rust:** [`crates/nh-proto/src/api/calls/workflow.rs`](https://github.com/nikodem-wrona/neohar/blob/main/crates/nh-proto/src/api/calls/workflow.rs#L172) · **Used by:** [`workflow.facts`](/docs/reference/api/methods/workflow#workflow-facts)
+**Rust:** [`crates/nh-proto/src/api/calls/workflow.rs`](https://github.com/nikodem-wrona/neohar/blob/main/crates/nh-proto/src/api/calls/workflow.rs#L187) · **Used by:** [`workflow.facts`](/docs/reference/api/methods/workflow#workflow-facts)
 
 ### `WorkflowGraph` {#workflowgraph}
 
@@ -5516,7 +5606,7 @@ The graph of a workflow.
 | `revision` | string | yes |  |
 | `workflow` | string | yes |  |
 
-**Rust:** [`crates/nh-proto/src/api/calls/workflow.rs`](https://github.com/nikodem-wrona/neohar/blob/main/crates/nh-proto/src/api/calls/workflow.rs#L143) · **Used by:** [`workflow.layout`](/docs/reference/api/methods/workflow#workflow-layout)
+**Rust:** [`crates/nh-proto/src/api/calls/workflow.rs`](https://github.com/nikodem-wrona/neohar/blob/main/crates/nh-proto/src/api/calls/workflow.rs#L158) · **Used by:** [`workflow.layout`](/docs/reference/api/methods/workflow#workflow-layout)
 
 ### `WorkflowList` {#workflowlist}
 
@@ -5526,7 +5616,7 @@ The graph of a workflow.
 |---|---|---|---|
 | `workflows` | [`WorkflowValue`](/docs/reference/api/types#workflowvalue)[] | yes |  |
 
-**Rust:** [`crates/nh-proto/src/api/calls/workflow.rs`](https://github.com/nikodem-wrona/neohar/blob/main/crates/nh-proto/src/api/calls/workflow.rs#L108) · **Used by:** [`workflow.list`](/docs/reference/api/methods/workflow#workflow-list)
+**Rust:** [`crates/nh-proto/src/api/calls/workflow.rs`](https://github.com/nikodem-wrona/neohar/blob/main/crates/nh-proto/src/api/calls/workflow.rs#L123) · **Used by:** [`workflow.list`](/docs/reference/api/methods/workflow#workflow-list)
 
 ### `WorkflowNode` {#workflownode}
 
@@ -5587,7 +5677,7 @@ A node of the node picker.
 | `label` | string | yes | The text of the picker, for example "Security review". |
 | `node` | [`WorkflowNode`](/docs/reference/api/types#workflownode) | yes | The node without `id`, `inputs` and position. |
 
-**Rust:** [`crates/nh-proto/src/api/calls/workflow.rs`](https://github.com/nikodem-wrona/neohar/blob/main/crates/nh-proto/src/api/calls/workflow.rs#L149) · **Used by:** [`WorkflowPresets`](/docs/reference/api/types#workflowpresets)
+**Rust:** [`crates/nh-proto/src/api/calls/workflow.rs`](https://github.com/nikodem-wrona/neohar/blob/main/crates/nh-proto/src/api/calls/workflow.rs#L164) · **Used by:** [`WorkflowPresets`](/docs/reference/api/types#workflowpresets)
 
 ### `WorkflowNodeRef` {#workflownoderef}
 
@@ -5598,7 +5688,7 @@ A node of the node picker.
 | `execution` | [`ExecutionId`](/docs/reference/api/types#executionid) | yes |  |
 | `node` | string | yes |  |
 
-**Rust:** [`crates/nh-proto/src/api/calls/workflow.rs`](https://github.com/nikodem-wrona/neohar/blob/main/crates/nh-proto/src/api/calls/workflow.rs#L247) · **Used by:** [`workflow.retry`](/docs/reference/api/methods/workflow#workflow-retry), [`workflow.skip`](/docs/reference/api/methods/workflow#workflow-skip)
+**Rust:** [`crates/nh-proto/src/api/calls/workflow.rs`](https://github.com/nikodem-wrona/neohar/blob/main/crates/nh-proto/src/api/calls/workflow.rs#L265) · **Used by:** [`workflow.retry`](/docs/reference/api/methods/workflow#workflow-retry), [`workflow.skip`](/docs/reference/api/methods/workflow#workflow-skip)
 
 ### `WorkflowNotes` {#workflownotes}
 
@@ -5608,7 +5698,7 @@ The result of `workflow.notes_from`.
 |---|---|---|---|
 | `text` | string | yes |  |
 
-**Rust:** [`crates/nh-proto/src/api/calls/workflow.rs`](https://github.com/nikodem-wrona/neohar/blob/main/crates/nh-proto/src/api/calls/workflow.rs#L219) · **Used by:** [`workflow.notes_from`](/docs/reference/api/methods/workflow#workflow-notes-from)
+**Rust:** [`crates/nh-proto/src/api/calls/workflow.rs`](https://github.com/nikodem-wrona/neohar/blob/main/crates/nh-proto/src/api/calls/workflow.rs#L234) · **Used by:** [`workflow.notes_from`](/docs/reference/api/methods/workflow#workflow-notes-from)
 
 ### `WorkflowNotesFrom` {#workflownotesfrom}
 
@@ -5618,7 +5708,7 @@ The result of `workflow.notes_from`.
 |---|---|---|---|
 | `agent` | [`RefRunId`](/docs/reference/api/types#refrunid) | yes |  |
 
-**Rust:** [`crates/nh-proto/src/api/calls/workflow.rs`](https://github.com/nikodem-wrona/neohar/blob/main/crates/nh-proto/src/api/calls/workflow.rs#L214) · **Used by:** [`workflow.notes_from`](/docs/reference/api/methods/workflow#workflow-notes-from)
+**Rust:** [`crates/nh-proto/src/api/calls/workflow.rs`](https://github.com/nikodem-wrona/neohar/blob/main/crates/nh-proto/src/api/calls/workflow.rs#L229) · **Used by:** [`workflow.notes_from`](/docs/reference/api/methods/workflow#workflow-notes-from)
 
 ### `WorkflowPreset` {#workflowpreset}
 
@@ -5629,7 +5719,7 @@ A workflow that `workflow.create` can start from.
 | `id` | string | yes |  |
 | `label` | string | yes |  |
 
-**Rust:** [`crates/nh-proto/src/api/calls/workflow.rs`](https://github.com/nikodem-wrona/neohar/blob/main/crates/nh-proto/src/api/calls/workflow.rs#L158) · **Used by:** [`WorkflowPresets`](/docs/reference/api/types#workflowpresets)
+**Rust:** [`crates/nh-proto/src/api/calls/workflow.rs`](https://github.com/nikodem-wrona/neohar/blob/main/crates/nh-proto/src/api/calls/workflow.rs#L173) · **Used by:** [`WorkflowPresets`](/docs/reference/api/types#workflowpresets)
 
 ### `WorkflowPresets` {#workflowpresets}
 
@@ -5640,7 +5730,7 @@ A workflow that `workflow.create` can start from.
 | `nodes` | [`WorkflowNodePreset`](/docs/reference/api/types#workflownodepreset)[] | yes |  |
 | `workflows` | [`WorkflowPreset`](/docs/reference/api/types#workflowpreset)[] | yes |  |
 
-**Rust:** [`crates/nh-proto/src/api/calls/workflow.rs`](https://github.com/nikodem-wrona/neohar/blob/main/crates/nh-proto/src/api/calls/workflow.rs#L164) · **Used by:** [`workflow.presets`](/docs/reference/api/methods/workflow#workflow-presets)
+**Rust:** [`crates/nh-proto/src/api/calls/workflow.rs`](https://github.com/nikodem-wrona/neohar/blob/main/crates/nh-proto/src/api/calls/workflow.rs#L179) · **Used by:** [`workflow.presets`](/docs/reference/api/methods/workflow#workflow-presets)
 
 ### `WorkflowProblem` {#workflowproblem}
 
@@ -5661,7 +5751,7 @@ An error in a workflow. A workflow with errors can be saved, but not executed.
 |---|---|---|---|
 | `workflow` | string | yes | The name of the file without `.toml`. |
 
-**Rust:** [`crates/nh-proto/src/api/calls/workflow.rs`](https://github.com/nikodem-wrona/neohar/blob/main/crates/nh-proto/src/api/calls/workflow.rs#L114) · **Used by:** [`workflow.show`](/docs/reference/api/methods/workflow#workflow-show), [`workflow.duplicate`](/docs/reference/api/methods/workflow#workflow-duplicate), [`workflow.delete`](/docs/reference/api/methods/workflow#workflow-delete), [`workflow.undo`](/docs/reference/api/methods/workflow#workflow-undo), [`workflow.redo`](/docs/reference/api/methods/workflow#workflow-redo)
+**Rust:** [`crates/nh-proto/src/api/calls/workflow.rs`](https://github.com/nikodem-wrona/neohar/blob/main/crates/nh-proto/src/api/calls/workflow.rs#L129) · **Used by:** [`workflow.show`](/docs/reference/api/methods/workflow#workflow-show), [`workflow.duplicate`](/docs/reference/api/methods/workflow#workflow-duplicate), [`workflow.delete`](/docs/reference/api/methods/workflow#workflow-delete), [`workflow.undo`](/docs/reference/api/methods/workflow#workflow-undo), [`workflow.redo`](/docs/reference/api/methods/workflow#workflow-redo)
 
 ### `WorkflowRename` {#workflowrename}
 
@@ -5672,7 +5762,7 @@ An error in a workflow. A workflow with errors can be saved, but not executed.
 | `name` | string | yes |  |
 | `workflow` | string | yes |  |
 
-**Rust:** [`crates/nh-proto/src/api/calls/workflow.rs`](https://github.com/nikodem-wrona/neohar/blob/main/crates/nh-proto/src/api/calls/workflow.rs#L137) · **Used by:** [`workflow.rename`](/docs/reference/api/methods/workflow#workflow-rename)
+**Rust:** [`crates/nh-proto/src/api/calls/workflow.rs`](https://github.com/nikodem-wrona/neohar/blob/main/crates/nh-proto/src/api/calls/workflow.rs#L152) · **Used by:** [`workflow.rename`](/docs/reference/api/methods/workflow#workflow-rename)
 
 ### `WorkflowReport` {#workflowreport}
 
@@ -5683,7 +5773,7 @@ The result of `workflow.report`.
 | `markdown` | [`Markdown`](/docs/reference/api/types#markdown) | yes |  |
 | `path` | string | yes |  |
 
-**Rust:** [`crates/nh-proto/src/api/calls/workflow.rs`](https://github.com/nikodem-wrona/neohar/blob/main/crates/nh-proto/src/api/calls/workflow.rs#L261) · **Used by:** [`workflow.report`](/docs/reference/api/methods/workflow#workflow-report)
+**Rust:** [`crates/nh-proto/src/api/calls/workflow.rs`](https://github.com/nikodem-wrona/neohar/blob/main/crates/nh-proto/src/api/calls/workflow.rs#L279) · **Used by:** [`workflow.report`](/docs/reference/api/methods/workflow#workflow-report)
 
 ### `WorkflowReportGet` {#workflowreportget}
 
@@ -5694,7 +5784,7 @@ The result of `workflow.report`.
 | `execution` | [`ExecutionId`](/docs/reference/api/types#executionid) | yes |  |
 | `node` | string \| `null` |  | The node. Without it, `report.md`. |
 
-**Rust:** [`crates/nh-proto/src/api/calls/workflow.rs`](https://github.com/nikodem-wrona/neohar/blob/main/crates/nh-proto/src/api/calls/workflow.rs#L253) · **Used by:** [`workflow.report`](/docs/reference/api/methods/workflow#workflow-report)
+**Rust:** [`crates/nh-proto/src/api/calls/workflow.rs`](https://github.com/nikodem-wrona/neohar/blob/main/crates/nh-proto/src/api/calls/workflow.rs#L271) · **Used by:** [`workflow.report`](/docs/reference/api/methods/workflow#workflow-report)
 
 ### `WorkflowReveal` {#workflowreveal}
 
@@ -5706,7 +5796,7 @@ The result of `workflow.report`.
 | `node` | string | yes |  |
 | `window` | [`WindowId`](/docs/reference/api/types#windowid) | yes |  |
 
-**Rust:** [`crates/nh-proto/src/api/calls/workflow.rs`](https://github.com/nikodem-wrona/neohar/blob/main/crates/nh-proto/src/api/calls/workflow.rs#L278) · **Used by:** [`workflow.reveal`](/docs/reference/api/methods/workflow#workflow-reveal)
+**Rust:** [`crates/nh-proto/src/api/calls/workflow.rs`](https://github.com/nikodem-wrona/neohar/blob/main/crates/nh-proto/src/api/calls/workflow.rs#L296) · **Used by:** [`workflow.reveal`](/docs/reference/api/methods/workflow#workflow-reveal)
 
 ### `WorkflowSave` {#workflowsave}
 
@@ -5718,7 +5808,7 @@ The result of `workflow.report`.
 | `revision` | string | yes | The revision that the change starts from. An older one answers `conflict`. |
 | `workflow` | string | yes |  |
 
-**Rust:** [`crates/nh-proto/src/api/calls/workflow.rs`](https://github.com/nikodem-wrona/neohar/blob/main/crates/nh-proto/src/api/calls/workflow.rs#L129) · **Used by:** [`workflow.save`](/docs/reference/api/methods/workflow#workflow-save)
+**Rust:** [`crates/nh-proto/src/api/calls/workflow.rs`](https://github.com/nikodem-wrona/neohar/blob/main/crates/nh-proto/src/api/calls/workflow.rs#L144) · **Used by:** [`workflow.save`](/docs/reference/api/methods/workflow#workflow-save)
 
 ### `WorkflowShown` {#workflowshown}
 
@@ -5732,9 +5822,22 @@ A workflow and its errors: the result of `workflow.show` and of each change.
 | `path` | string | yes | The absolute path of the file. |
 | `problems` | [`WorkflowProblem`](/docs/reference/api/types#workflowproblem)[] | yes |  |
 | `revision` | string | yes | The revision of the file. `workflow.save` takes it. |
+| `stages` | [`WorkflowStage`](/docs/reference/api/types#workflowstage)[] |  | The stages of the graph, in order. A node on a loop, or after one, is in no stage. Default: `[]`. |
 | `workflow` | string | yes | The name of the file without `.toml`. |
 
-**Rust:** [`crates/nh-proto/src/api/calls/workflow.rs`](https://github.com/nikodem-wrona/neohar/blob/main/crates/nh-proto/src/api/calls/workflow.rs#L90) · **Used by:** [`workflow.show`](/docs/reference/api/methods/workflow#workflow-show), [`workflow.create`](/docs/reference/api/methods/workflow#workflow-create), [`workflow.save`](/docs/reference/api/methods/workflow#workflow-save), [`workflow.rename`](/docs/reference/api/methods/workflow#workflow-rename), [`workflow.duplicate`](/docs/reference/api/methods/workflow#workflow-duplicate), [`workflow.undo`](/docs/reference/api/methods/workflow#workflow-undo), [`workflow.redo`](/docs/reference/api/methods/workflow#workflow-redo), [`workflow.layout`](/docs/reference/api/methods/workflow#workflow-layout)
+**Rust:** [`crates/nh-proto/src/api/calls/workflow.rs`](https://github.com/nikodem-wrona/neohar/blob/main/crates/nh-proto/src/api/calls/workflow.rs#L102) · **Used by:** [`workflow.show`](/docs/reference/api/methods/workflow#workflow-show), [`workflow.create`](/docs/reference/api/methods/workflow#workflow-create), [`workflow.save`](/docs/reference/api/methods/workflow#workflow-save), [`workflow.rename`](/docs/reference/api/methods/workflow#workflow-rename), [`workflow.duplicate`](/docs/reference/api/methods/workflow#workflow-duplicate), [`workflow.undo`](/docs/reference/api/methods/workflow#workflow-undo), [`workflow.redo`](/docs/reference/api/methods/workflow#workflow-redo), [`workflow.layout`](/docs/reference/api/methods/workflow#workflow-layout)
+
+### `WorkflowStage` {#workflowstage}
+
+A stage of a workflow: the nodes at the same depth. A node starts when its inputs are done, so the nodes of a stage can work at the same time.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `label` | string | yes | The name of the stage as a person reads it, for example "Start", "3 in parallel" or "Report". |
+| `nodes` | string[] | yes | The ids of the nodes of the stage, from top to bottom. |
+| `number` | integer (uint32) | yes | The number of the stage, from 1. |
+
+**Rust:** [`crates/nh-proto/src/api/calls/workflow.rs`](https://github.com/nikodem-wrona/neohar/blob/main/crates/nh-proto/src/api/calls/workflow.rs#L91) · **Used by:** [`WorkflowExecutionShown`](/docs/reference/api/types#workflowexecutionshown), [`WorkflowShown`](/docs/reference/api/types#workflowshown)
 
 ### `WorkflowValue` {#workflowvalue}
 

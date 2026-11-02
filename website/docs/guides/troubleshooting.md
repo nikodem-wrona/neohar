@@ -12,7 +12,8 @@ nh debug bundle              # a zip for a bug report; add --include-scrollback 
 ```
 
 `nh doctor` prints one line for each check, with a hint under a warning or a failure. The exit code
-is 1 when a check fails. The health banner of the window shows the same warnings. The debug bundle
+is 1 when a check fails. The window shows the same warnings: click the exclamation mark at the right
+of the top row to see them with their hints. The debug bundle
 removes the secrets that it can recognize, but it can miss one: read the files before you send
 them.
 

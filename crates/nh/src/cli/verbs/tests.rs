@@ -362,3 +362,26 @@ fn fs_list_takes_the_current_directory_or_a_path_that_it_makes_absolute() {
         ("fs.list".into(), json!({"path": format!("{home}/work")}))
     );
 }
+
+#[test]
+fn a_prompt_to_hermes_reads_its_image_files() {
+    let dir = std::env::temp_dir().join(format!("nh-cli-image-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("a folder");
+    let shot = dir.join("shot.png");
+    std::fs::write(&shot, b"\x89PNG\r\n\x1a\nxyz").expect("an image");
+    let shot = shot.to_string_lossy().into_owned();
+    let (method, value) = ok(&["hermes", "prompt", "C1", "what is this?", "--image", &shot]);
+    assert_eq!(method, "hermes.prompt");
+    assert_eq!(value["text"], "what is this?");
+    assert_eq!(value["images"], json!([{"data": "iVBORw0KGgp4eXo="}]));
+    // Only images, and a file that is not there.
+    let (_, value) = ok(&["hermes", "prompt", "C1", "--image", &shot, "--image", &shot]);
+    assert_eq!(value["images"].as_array().map(Vec::len), Some(2));
+    assert!(value.get("text").is_none());
+    let missing = dir.join("no.png").to_string_lossy().into_owned();
+    assert!(matches!(
+        parsed(&["hermes", "prompt", "C1", "--image", &missing]),
+        Err(CliError::Usage(text)) if text.contains("cannot read")
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+}

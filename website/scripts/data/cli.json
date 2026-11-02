@@ -853,6 +853,13 @@
   },
   {
     "path": [
+      "hermes",
+      "unqueue"
+    ],
+    "about": "Take back a prompt that waits for the end of the turn"
+  },
+  {
+    "path": [
       "config"
     ],
     "about": "The configuration"

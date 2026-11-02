@@ -57,23 +57,16 @@
 
   .wf-side-title {
     display: flex;
-    align-items: baseline;
+    align-items: center;
     justify-content: space-between;
-    margin: var(--s2) var(--s3) var(--s1);
+    margin: var(--s2) var(--s2) var(--s1) var(--s3);
     font-size: var(--size-small);
     font-weight: 600;
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
     color: var(--text-dim);
   }
 
   .wf-side-title:first-child {
     margin-top: 0;
-  }
-
-  .wf-side-toggle {
-    text-transform: none;
-    letter-spacing: 0;
   }
 
   .wf-list {
@@ -90,6 +83,68 @@
     padding: 4px var(--s3);
     text-align: left;
     border-radius: 0;
+  }
+
+  /* A row of the list of workflows: the row button and its `⋯` menu, which shows on a hover, on
+     the focus, on the selected row and while the menu is open. */
+  .wf-row {
+    position: relative;
+    display: flex;
+    align-items: center;
+  }
+
+  .wf-row .wf-list-item {
+    flex: 1;
+    min-width: 0;
+    padding-right: 32px;
+  }
+
+  .wf-row-menu {
+    position: absolute;
+    right: var(--s2);
+    display: grid;
+    place-items: center;
+    width: 22px;
+    height: 22px;
+    border-radius: var(--r-sm);
+    color: var(--text-dim);
+    opacity: 0;
+  }
+
+  .wf-row-menu svg {
+    width: 14px;
+    height: 14px;
+  }
+
+  .wf-row:hover .wf-row-menu,
+  .wf-row:focus-within .wf-row-menu,
+  .wf-row.selected .wf-row-menu,
+  .wf-row-menu[data-open] {
+    opacity: 1;
+  }
+
+  .wf-row-menu:hover,
+  .wf-row-menu[data-open] {
+    background: var(--bg-hover);
+    color: var(--text);
+  }
+
+  .wf-row:hover .wf-list-item {
+    background: var(--bg-hover);
+  }
+
+  .wf-row.selected .wf-list-item {
+    background: var(--fill-mark);
+  }
+
+  /* The name in the top bar renames the workflow on a click: a pencil shows on a hover. */
+  .wf-name-pencil {
+    opacity: 0;
+  }
+
+  .wf-name:hover .wf-name-pencil,
+  .wf-name:focus-visible .wf-name-pencil {
+    opacity: 0.6;
   }
 
   .wf-list-item:hover {
@@ -166,6 +221,17 @@
     min-height: 0;
   }
 
+  /* The bar over the canvas of an execution: which execution it is, and the way back. */
+  .wf-exec-bar {
+    display: flex;
+    align-items: center;
+    gap: var(--s2);
+    padding: var(--s1) var(--s3);
+    border-bottom: 1px solid var(--hairline);
+    background: var(--bg-raised);
+    font-size: var(--size-small);
+  }
+
   /* --- the canvas ---------------------------------------------------------------------------- */
 
   .wf-canvas-wrap {
@@ -194,6 +260,41 @@
     left: 0;
     top: 0;
     transform-origin: 0 0;
+  }
+
+  /* A stage of the graph: a faint band under its column of cards, with its number and name. The
+     band of the stage that works is brighter. */
+  .wf-band {
+    position: absolute;
+    border-radius: var(--r-lg);
+    background: color-mix(in oklch, var(--text) 3%, transparent);
+  }
+
+  .wf-band.active {
+    background: color-mix(in oklch, var(--caution) 7%, transparent);
+  }
+
+  .wf-band-label {
+    position: absolute;
+    top: 10px;
+    left: 12px;
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    font-size: var(--size-small);
+    color: var(--text-dim);
+    white-space: nowrap;
+  }
+
+  .wf-band-number {
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    color: var(--text);
+  }
+
+  .wf-band.active .wf-band-label,
+  .wf-band.active .wf-band-number {
+    color: var(--caution);
   }
 
   .wf-edges {
@@ -294,6 +395,29 @@
     background: var(--tint-danger);
   }
 
+  /* The node that works breathes slowly: the one motion of the canvas, so that the eye finds the
+     agent that is busy now. */
+  .wf-node.working {
+    animation: wf-breathe 2.4s ease-in-out infinite;
+  }
+
+  @keyframes wf-breathe {
+    0%,
+    100% {
+      box-shadow: 0 0 0 0 color-mix(in oklch, var(--caution) 0%, transparent);
+    }
+
+    50% {
+      box-shadow: 0 0 0 5px color-mix(in oklch, var(--caution) 22%, transparent);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .wf-node.working {
+      animation: none;
+    }
+  }
+
   .wf-node-head {
     display: flex;
     align-items: center;
@@ -303,8 +427,14 @@
 
   .wf-node-icon {
     flex: none;
+    width: 14px;
+    height: 14px;
     color: var(--text-dim);
-    font-size: var(--size-small);
+  }
+
+  .wf-node:focus-visible {
+    outline: 2px solid var(--text);
+    outline-offset: 3px;
   }
 
   .wf-node-title {
@@ -313,6 +443,41 @@
     text-overflow: ellipsis;
     white-space: nowrap;
     font-weight: 600;
+  }
+
+  .wf-node-line {
+    display: flex;
+    align-items: center;
+    gap: var(--s1);
+  }
+
+  .wf-node-text {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* An agent that can edit files: the risky setting, so it shows. Read-only is the default. */
+  .wf-node-badge {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 3px;
+    margin-left: auto;
+    padding: 0 5px;
+    border-radius: var(--r-sm);
+    background: color-mix(in oklch, var(--caution) 18%, transparent);
+    color: var(--caution);
+    line-height: 1.5;
+  }
+
+  .wf-node-badge svg {
+    width: 10px;
+    height: 10px;
+  }
+
+  .wf-node-note {
+    font-style: italic;
   }
 
   .wf-node-line,
@@ -367,6 +532,100 @@
     cursor: default;
   }
 
+  /* The row of actions over a card. Its bottom touches the card, so that the hover does not end
+     on the way from the card to a button. */
+  .wf-actions {
+    position: absolute;
+    right: 0;
+    bottom: 100%;
+    display: flex;
+    gap: 2px;
+    padding-bottom: 6px;
+    visibility: hidden;
+    opacity: 0;
+    transition:
+      opacity 120ms ease,
+      visibility 0s linear 120ms;
+  }
+
+  .wf-node:hover .wf-actions,
+  .wf-node:focus-within .wf-actions,
+  .wf-node.selected .wf-actions {
+    visibility: visible;
+    opacity: 1;
+    transition: opacity 120ms ease;
+  }
+
+  .wf-action {
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    border: 1px solid var(--line);
+    border-radius: var(--r-sm);
+    background: var(--bg-raised);
+    color: var(--text-dim);
+    cursor: pointer;
+  }
+
+  .wf-action svg {
+    width: 13px;
+    height: 13px;
+  }
+
+  .wf-action:hover,
+  .wf-action:focus-visible {
+    color: var(--text);
+    border-color: var(--text-dim);
+  }
+
+  .wf-action.danger:hover,
+  .wf-action.danger:focus-visible {
+    color: var(--danger);
+    border-color: var(--danger);
+  }
+
+  /* An output that goes to no node: a dashed stub that ends in a `+`. */
+  .wf-stub {
+    fill: none;
+    stroke: var(--text-dim);
+    stroke-width: 1.5;
+    stroke-dasharray: 4 4;
+  }
+
+  .wf-stub-add {
+    position: absolute;
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    margin: -12px 0 0;
+    border: 1px dashed var(--text-dim);
+    border-radius: var(--r-sm);
+    background: var(--bg);
+    color: var(--text-dim);
+    cursor: pointer;
+  }
+
+  .wf-stub-add svg {
+    width: 14px;
+    height: 14px;
+  }
+
+  .wf-stub-add:hover,
+  .wf-stub-add:focus-visible {
+    border-style: solid;
+    border-color: var(--text);
+    color: var(--text);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .wf-actions,
+    .wf-node:hover .wf-actions {
+      transition: none;
+    }
+  }
+
   .wf-toolbar {
     position: absolute;
     left: var(--s2);
@@ -387,14 +646,47 @@
     color: var(--text-dim);
   }
 
-  .wf-hint {
+  .wf-help {
     position: absolute;
     right: var(--s2);
     bottom: var(--s2);
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    border: 1px solid var(--hairline);
+    border-radius: 50%;
+    background: var(--bg-raised);
+    color: var(--text-dim);
+  }
+
+  .wf-help:hover,
+  .wf-help[data-state='open'] {
+    color: var(--text);
+  }
+
+  .wf-help svg {
+    width: 16px;
+    height: 16px;
+  }
+
+  .wf-keys {
+    display: grid;
+    gap: 6px;
     margin: 0;
     font-size: var(--size-small);
+  }
+
+  .wf-keys > div {
+    display: grid;
+    grid-template-columns: 11ch minmax(0, 1fr);
+    align-items: center;
+    gap: var(--s2);
+  }
+
+  .wf-keys dd {
+    margin: 0;
     color: var(--text-dim);
-    pointer-events: none;
   }
 
   /* --- the panel of an execution ------------------------------------------------------------- */
@@ -528,8 +820,6 @@
     margin: 0;
     font-size: var(--size-small);
     font-weight: 600;
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
     color: var(--text-dim);
   }
 

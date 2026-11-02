@@ -19,11 +19,34 @@ import {
   type WorkflowNodePreset,
   type WorkflowPresets,
   type WorkflowShown,
+  type WorkflowStage,
 } from '@neohar/transport';
-import { type KeyboardEvent, useCallback, useEffect, useRef, useState } from 'react';
+import { Ellipsis, Pencil, Plus, Redo2, Undo2, X } from 'lucide-react';
+import {
+  type KeyboardEvent,
+  type SyntheticEvent,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
 import { useApp } from '../app/context';
 import { useLayer } from '../app/layer';
+import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogTitle,
+} from '../components/ui/alert-dialog';
 import { Button } from '../components/ui/button';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '../components/ui/dropdown-menu';
 import { Input } from '../components/ui/input';
 import { ScrollArea } from '../components/ui/scroll-area';
 import {
@@ -38,6 +61,7 @@ import { GitMenu, type MenuGroup } from '../git/Menu';
 import { isAbsolutePath } from '../git/model';
 import { useRows, useValue } from '../lib/hooks';
 import { cn } from '../lib/utils';
+import { Tip } from '../shell/Tip';
 import { createValue } from '../lib/value';
 import { useProjectionStore } from '../stores';
 import { Canvas } from './Canvas';
@@ -64,6 +88,41 @@ interface Picking {
   screen: Point;
   at: Point;
   from?: string | undefined;
+}
+
+function stop(event: SyntheticEvent): void {
+  event.stopPropagation();
+}
+
+/** The `⋯` menu of a row of the list of workflows. */
+function RowMenu(props: { name: string; onRename(): void; onDuplicate(): void; onDelete(): void }) {
+  const [open, setOpen] = useState(false);
+  useLayer(open);
+  return (
+    <DropdownMenu open={open} onOpenChange={setOpen}>
+      <Tip text="Actions" hidden={open}>
+        <DropdownMenuTrigger asChild>
+          <button
+            type="button"
+            className="wf-row-menu"
+            aria-label={`Actions of ${props.name}`}
+            data-open={open || undefined}
+          >
+            <Ellipsis aria-hidden="true" />
+          </button>
+        </DropdownMenuTrigger>
+      </Tip>
+      {/* The menu is in a portal, but its React events bubble to the view. */}
+      <DropdownMenuContent align="start" className="w-[180px]" onKeyDown={stop}>
+        <DropdownMenuItem onSelect={props.onRename}>Rename</DropdownMenuItem>
+        <DropdownMenuItem onSelect={props.onDuplicate}>Duplicate</DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem variant="destructive" onSelect={props.onDelete}>
+          Delete…
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
 }
 
 /** Selects the text of the field when it shows. */
@@ -100,6 +159,7 @@ export function WorkflowsView() {
   const [allFolders, setAllFolders] = useState(false);
   const [openError, setOpenError] = useState<string | null>(null);
   const [executionGraph, setExecutionGraph] = useState<WorkflowGraph | null>(null);
+  const [executionStages, setExecutionStages] = useState<WorkflowStage[]>([]);
   const [node, setNode] = useState<string | null>(null);
   const [details, setDetails] = useState<string | null>(null);
   const [picking, setPicking] = useState<Picking | null>(null);
@@ -112,7 +172,11 @@ export function WorkflowsView() {
   const [presetOpen, setPresetOpen] = useState(false);
   useLayer(presetOpen);
   const [renaming, setRenaming] = useState(false);
-  const [confirmDelete, setConfirmDelete] = useState(false);
+  // The workflow that the person asked to delete, until they confirm or cancel.
+  const [deleting, setDeleting] = useState<{ workflow: string; name: string } | null>(null);
+  useLayer(deleting !== null);
+  const [scopeOpen, setScopeOpen] = useState(false);
+  useLayer(scopeOpen);
 
   // The folder of the request, else the folder of the window.
   const target = useValue(view.workflowsTarget);
@@ -288,7 +352,9 @@ export function WorkflowsView() {
     transport
       .call('workflow.execution', { execution: id })
       .then((found) => {
-        if (live.execution.get() === id) setExecutionGraph(found.graph);
+        if (live.execution.get() !== id) return;
+        setExecutionGraph(found.graph);
+        setExecutionStages(found.stages ?? []);
       })
       .catch(report);
   };
@@ -388,6 +454,7 @@ export function WorkflowsView() {
         {shown ? (
           renaming ? (
             <Input
+              key={shown.workflow}
               className="h-7 w-[28ch] px-2 py-0"
               aria-label="The name of the workflow"
               type="text"
@@ -417,48 +484,43 @@ export function WorkflowsView() {
             <Button
               variant="ghost"
               size="xs"
-              className="max-w-[32ch] font-semibold"
+              className="wf-name max-w-[32ch] font-semibold"
               title="Rename the workflow"
               onClick={() => setRenaming(true)}
             >
               <span className="truncate">{shown.graph.name}</span>
+              <Pencil aria-hidden="true" className="wf-name-pencil" />
             </Button>
           )
         ) : null}
         <span className="wf-spacer" />
         {shown && !execution ? (
           <>
-            <Button
-              variant="ghost"
-              size="xs"
-              className="text-muted-foreground"
-              title="Undo (⌘Z)"
-              disabled={!shown.can_undo}
-              onClick={() => step('workflow.undo')}
-            >
-              Undo
-            </Button>
-            <Button
-              variant="ghost"
-              size="xs"
-              className="text-muted-foreground"
-              title="Redo (⌘⇧Z)"
-              disabled={!shown.can_redo}
-              onClick={() => step('workflow.redo')}
-            >
-              Redo
-            </Button>
+            <Tip text="Undo (⌘Z)">
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                className="text-muted-foreground"
+                aria-label="Undo"
+                disabled={!shown.can_undo}
+                onClick={() => step('workflow.undo')}
+              >
+                <Undo2 aria-hidden="true" />
+              </Button>
+            </Tip>
+            <Tip text="Redo (⌘⇧Z)">
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                className="text-muted-foreground"
+                aria-label="Redo"
+                disabled={!shown.can_redo}
+                onClick={() => step('workflow.redo')}
+              >
+                <Redo2 aria-hidden="true" />
+              </Button>
+            </Tip>
           </>
-        ) : null}
-        {execution ? (
-          <Button
-            variant="ghost"
-            size="xs"
-            className="text-muted-foreground"
-            onClick={() => live.execution.set(null)}
-          >
-            Back to the workflow
-          </Button>
         ) : null}
         <Button
           size="xs"
@@ -475,29 +537,52 @@ export function WorkflowsView() {
         >
           ▶ Execute workflow
         </Button>
-        <Button
-          variant="ghost"
-          size="xs"
-          className="text-muted-foreground"
-          title="Close the Workflows view (Esc)"
-          onClick={() => view.closeWorkflows()}
-        >
-          Close
-        </Button>
+        <Tip text="Close the Workflows view (Esc)">
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            className="text-muted-foreground"
+            aria-label="Close"
+            onClick={() => view.closeWorkflows()}
+          >
+            <X aria-hidden="true" />
+          </Button>
+        </Tip>
       </header>
       <div className={cn('wf-body', { 'with-panel': !!current })}>
         <nav className="wf-side" aria-label="Workflows and executions">
           <ScrollArea className="min-h-0 flex-1">
             <div className="py-(--s2)">
-              <h3 className="wf-side-title">Workflows</h3>
+              <h3 className="wf-side-title">
+                Workflows
+                <Tip text="New workflow">
+                  <Button
+                    variant="ghost"
+                    size="icon-xs"
+                    className="text-muted-foreground"
+                    aria-label="New workflow"
+                    aria-expanded={creating}
+                    onClick={() => {
+                      setNewPreset('');
+                      setCreating(true);
+                    }}
+                  >
+                    <Plus aria-hidden="true" />
+                  </Button>
+                </Tip>
+              </h3>
               <ul className="wf-list">
                 {workflowRows.map((row) => (
-                  <li key={row.workflow}>
+                  <li
+                    key={row.workflow}
+                    className={cn('wf-row', {
+                      selected: row.workflow === selected && !execution,
+                    })}
+                  >
                     <button
                       type="button"
-                      className={cn('wf-list-item', {
-                        selected: row.workflow === selected && !execution,
-                      })}
+                      className="wf-list-item"
+                      aria-current={row.workflow === selected && !execution ? 'true' : undefined}
                       onClick={() => pick(row.workflow)}
                     >
                       <span className="wf-list-name">{row.name}</span>
@@ -507,6 +592,20 @@ export function WorkflowsView() {
                         </span>
                       ) : null}
                     </button>
+                    <RowMenu
+                      name={row.name}
+                      onRename={() => {
+                        if (live.selected.get() !== row.workflow) pick(row.workflow);
+                        setRenaming(true);
+                      }}
+                      onDuplicate={() =>
+                        transport
+                          .call('workflow.duplicate', { workflow: row.workflow })
+                          .then((copy) => pick(copy.workflow))
+                          .catch(report)
+                      }
+                      onDelete={() => setDeleting({ workflow: row.workflow, name: row.name })}
+                    />
                   </li>
                 ))}
               </ul>
@@ -565,81 +664,27 @@ export function WorkflowsView() {
                     </Button>
                   </div>
                 </form>
-              ) : (
-                <div className="wf-side-actions">
-                  <Button
-                    variant="ghost"
-                    size="xs"
-                    className="px-1 text-muted-foreground"
-                    onClick={() => {
-                      setNewPreset('');
-                      setCreating(true);
-                    }}
-                  >
-                    + New
-                  </Button>
-                  {shown ? (
-                    <>
-                      <Button
-                        variant="ghost"
-                        size="xs"
-                        className="px-1 text-muted-foreground"
-                        onClick={() =>
-                          transport
-                            .call('workflow.duplicate', {
-                              workflow: live.shown.get()?.workflow ?? '',
-                            })
-                            .then((copy) => pick(copy.workflow))
-                            .catch(report)
-                        }
-                      >
-                        Duplicate
-                      </Button>
-                      {confirmDelete ? (
-                        <Button
-                          variant="ghost"
-                          size="xs"
-                          className="px-1 text-destructive hover:text-destructive"
-                          onClick={() => {
-                            setConfirmDelete(false);
-                            const name = live.shown.get()?.workflow;
-                            if (!name) return;
-                            transport
-                              .call('workflow.delete', { workflow: name })
-                              .then(() => {
-                                live.shown.set(null);
-                                live.selected.set(null);
-                              })
-                              .catch(report);
-                          }}
-                        >
-                          Delete it
-                        </Button>
-                      ) : (
-                        <Button
-                          variant="ghost"
-                          size="xs"
-                          className="px-1 text-muted-foreground"
-                          onClick={() => setConfirmDelete(true)}
-                        >
-                          Delete
-                        </Button>
-                      )}
-                    </>
-                  ) : null}
-                </div>
-              )}
+              ) : null}
               <h3 className="wf-side-title">
                 Executions
-                <Button
-                  variant="ghost"
-                  size="xs"
-                  className="wf-side-toggle h-auto px-1 py-0 text-muted-foreground"
-                  aria-pressed={allFolders}
-                  onClick={() => setAllFolders((all) => !all)}
+                <Select
+                  open={scopeOpen}
+                  onOpenChange={setScopeOpen}
+                  value={allFolders ? 'all' : 'folder'}
+                  onValueChange={(value) => setAllFolders(value === 'all')}
                 >
-                  {allFolders ? 'All folders' : 'This folder'}
-                </Button>
+                  <SelectTrigger
+                    aria-label="Which executions"
+                    size="sm"
+                    className="h-6 border-none bg-transparent px-1.5 text-xs font-normal text-muted-foreground shadow-none dark:bg-transparent"
+                  >
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent align="end">
+                    <SelectItem value="folder">This folder</SelectItem>
+                    <SelectItem value="all">All folders</SelectItem>
+                  </SelectContent>
+                </Select>
               </h3>
               <ul className="wf-list">
                 {rows.map((row) => (
@@ -662,7 +707,9 @@ export function WorkflowsView() {
                 ))}
                 {rows.length === 0 ? (
                   <li className="wf-muted wf-empty">
-                    No execution{allFolders ? '' : ' in this folder'}.
+                    {shown
+                      ? `No execution${allFolders ? '' : ' in this folder'} yet. Execute the workflow to see it here.`
+                      : `No execution${allFolders ? '' : ' in this folder'}.`}
                   </li>
                 ) : null}
               </ul>
@@ -676,6 +723,24 @@ export function WorkflowsView() {
               {openError}
             </p>
           ) : null}
+          {execution ? (
+            <div className="wf-exec-bar" role="status">
+              <span className={`wf-dot tone-${current ? tone(current.state) : 'quiet'}`} />
+              <span>
+                <strong>{current?.label ?? 'Execution'}</strong>
+                {current ? ` ${executionWord(current.state)}` : ''}
+              </span>
+              <span className="wf-muted">Read-only. Select a node to see its agent.</span>
+              <Button
+                variant="outline"
+                size="xs"
+                className="ml-auto"
+                onClick={() => live.execution.set(null)}
+              >
+                Back to the workflow
+              </Button>
+            </div>
+          ) : null}
           {banner ? (
             <p className="git-note git-banner" role="status">
               {banner.text}
@@ -686,6 +751,7 @@ export function WorkflowsView() {
               graph={graph}
               fitKey={execution ?? selected ?? ''}
               problems={execution ? [] : problems}
+              stages={execution ? executionStages : (shown?.stages ?? [])}
               execution={current}
               base={execution ? current?.base : facts?.base}
               selected={node}
@@ -700,13 +766,14 @@ export function WorkflowsView() {
                 setNode(null);
                 edit((g) => removeNode(g, id));
               }}
+              onExecuteNode={(id) => execute(null, null, id)}
               onPick={(screen, at, from) => setPicking({ screen, at, from })}
               onTidy={() => step('workflow.layout')}
             />
           ) : (
             <p className="git-empty git-center">
               {workflowRows.length === 0
-                ? 'No workflow yet. Click + New to make one, for example from the Review preset.'
+                ? 'No workflow yet. Click + next to Workflows to make one, for example from the Review preset.'
                 : 'Pick a workflow.'}
             </p>
           )}
@@ -738,6 +805,46 @@ export function WorkflowsView() {
           }}
           onClose={() => setDetails(null)}
         />
+      ) : null}
+      {deleting ? (
+        <AlertDialog
+          open
+          onOpenChange={(open) => {
+            if (!open) setDeleting(null);
+          }}
+        >
+          <AlertDialogContent className="w-[min(48ch,calc(100vw-32px))] p-4" onKeyDown={stop}>
+            <AlertDialogTitle className="font-semibold [overflow-wrap:anywhere]">
+              Delete the workflow “{deleting.name}”?
+            </AlertDialogTitle>
+            <AlertDialogDescription className="text-muted-foreground">
+              You cannot undo this. Its executions and their reports stay.
+            </AlertDialogDescription>
+            <div className="flex justify-end gap-2">
+              <AlertDialogCancel size="sm">Cancel</AlertDialogCancel>
+              <Button
+                size="sm"
+                variant="destructive"
+                className="bg-destructive font-semibold text-on-signal hover:bg-(--danger-hover) dark:bg-destructive"
+                onClick={() => {
+                  const name = deleting.workflow;
+                  setDeleting(null);
+                  transport
+                    .call('workflow.delete', { workflow: name })
+                    .then(() => {
+                      if (live.selected.get() === name) {
+                        live.shown.set(null);
+                        live.selected.set(null);
+                      }
+                    })
+                    .catch(report);
+                }}
+              >
+                Delete workflow
+              </Button>
+            </div>
+          </AlertDialogContent>
+        </AlertDialog>
       ) : null}
       {executing && shown ? (
         <ExecuteDialog

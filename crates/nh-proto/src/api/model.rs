@@ -1460,6 +1460,34 @@ wire! {
     pub struct HermesChoice {
         pub id: String,
         pub name: String,
+        /// The short name for a button, for example "gpt-5.5" for
+        /// "ChatGPT or Codex Subscription · gpt-5.5".
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub short: Option<String>,
+        /// The group of the choice in a list, for example the provider of a model. The core
+        /// orders the choices so that each group is together.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub group: Option<String>,
+    }
+
+    /// A prompt that waits for the end of the turn before it goes to Hermes. Until then,
+    /// `hermes.unqueue` can take it back.
+    pub struct HermesQueued {
+        pub id: String,
+        pub text: String,
+        /// The blob hashes of its images (`nh://blob/<hash>`).
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        pub images: Vec<String>,
+    }
+
+    /// A file that the chat changed, with the lines that its edits added and removed.
+    pub struct HermesFile {
+        /// The absolute path.
+        pub path: String,
+        /// The path relative to the folder of the chat, for a row.
+        pub name: String,
+        pub added: u32,
+        pub removed: u32,
     }
 
     /// `hermes_chats`: one chat with Hermes Agent. The key is the id. The core orders the rows,
@@ -1492,6 +1520,29 @@ wire! {
         /// The approvals that wait.
         #[serde(default)]
         pub pending: u32,
+        /// The item id of the oldest approval that waits. The view pins it above the field.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub approval: Option<String>,
+        /// The part of the context window in use, 0 to 100.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub context_percent: Option<u8>,
+        /// The turn that works, as a person reads it: "Working for 42s", or "Working" when the
+        /// core does not know when it started.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub turn_text: Option<String>,
+        /// The prompts that wait for the end of the turn, oldest first.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        pub queued: Vec<HermesQueued>,
+        /// The files that the edits of the chat changed, in the order of their first change.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        pub files: Vec<HermesFile>,
+        /// The files as a person reads them, for example "2 files changed".
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub files_text: Option<String>,
+        /// The name of the folder, for the heading of its group in the list. The core orders the
+        /// chats by folder (the folder with the newest chat first), then the newest first.
+        #[serde(default)]
+        pub folder: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub error: Option<String>,
         pub started_at: Timestamp,
@@ -1545,14 +1596,34 @@ wire! {
 
     #[serde(tag = "type", rename_all = "snake_case")]
     pub enum HermesItemBody {
-        Prompt { markdown: Markdown },
+        Prompt {
+            markdown: Markdown,
+            /// The blob hashes of its images (`nh://blob/<hash>`). A session that the core
+            /// resumed has none: Hermes sends back only the text.
+            #[serde(default, skip_serializing_if = "Vec::is_empty")]
+            images: Vec<String>,
+        },
+        /// The steps that follow, up to the next item that is not a step: tool calls and
+        /// thoughts. Each one names this item in its `group`.
+        Steps {
+            /// What the steps did, for example "Read 3 files, ran 2 commands".
+            text: String,
+            /// A step still runs.
+            #[serde(default)]
+            running: bool,
+        },
         Assistant {
             markdown: Markdown,
             /// More text can come.
             #[serde(default)]
             streaming: bool,
         },
-        Thought { markdown: Markdown },
+        Thought {
+            markdown: Markdown,
+            /// "Thought for 12s", or "Thought" when the time is not known.
+            #[serde(default)]
+            title: String,
+        },
         Tool {
             title: String,
             /// The kind of ACP: `read`, `edit`, `execute`, `search`, `fetch`, `think`, `other`.
@@ -1580,8 +1651,14 @@ wire! {
             /// When Hermes denies the request if nobody answers (`approvals.timeout`).
             #[serde(default, skip_serializing_if = "Option::is_none")]
             deadline: Option<Timestamp>,
+            /// The deadline of an open approval as a person reads it, for example
+            /// "Hermes denies it in 4:32". The core updates it each second.
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            deadline_text: Option<String>,
         },
         Notice { text: String },
+        /// The end of a turn that had steps, for example "Worked for 1m 12s".
+        TurnEnd { text: String },
     }
 
     /// `hermes_chat:<chat>`: one item of a chat. The core orders the items as the chat shows
@@ -1590,5 +1667,8 @@ wire! {
         pub id: String,
         pub at: Timestamp,
         pub body: HermesItemBody,
+        /// The id of the `steps` item that this step belongs to.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub group: Option<String>,
     }
 }

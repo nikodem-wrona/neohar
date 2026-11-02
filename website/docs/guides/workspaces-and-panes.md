@@ -13,7 +13,7 @@ either place.
 
 | Part | What it shows |
 |---|---|
-| Top row | The command line (it opens the palette) and the attention line: how many agents wait, and the first request |
+| Top row | The command line (it opens the palette), an exclamation mark when the core has warnings (a click shows them), and the attention line: how many agents wait, and the first request |
 | Board | Under the top row: a strip for each agent, with its state, its work, its harness and its cost. A strip is a card: its glyph is green while the agent works, and its border is amber while it waits for you and red after an error. The agents that do not fit are behind **+N**, which is amber when one of them waits. Drag a strip onto another strip to change the order; the order stays after a restart. The board is always shown |
 | Left column | The workspaces and their tabs. **New workspace** is at the bottom. The arrow at the end of **Workspaces** folds it to a rail, and under 1000 px it starts folded |
 | Middle | The tab bar and the panes of the tab, the [Git view](/docs/guides/files-and-changes#the-git-view) or the [Workflows view](/docs/guides/workflows) |

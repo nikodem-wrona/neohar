@@ -24,8 +24,8 @@ rails, and the panes continue to run. The phone app has no Workflows view.
 
 | Part | What it shows |
 |---|---|
-| Top bar | The **Folder** menu with the branch, the name of the workflow (click it to rename the workflow), **Undo**, **Redo**, **▶ Execute workflow** and **Close** |
-| Left column | **Workflows**: the list, **+ New**, **Duplicate** and **Delete**. **Executions**: the executions in **This folder** or in **All folders**, with their state and time |
+| Top bar | The **Folder** menu with the branch, the name of the workflow (click it to rename the workflow), **Undo**, **Redo**, **▶ Execute workflow** and **Close** (×) |
+| Left column | **Workflows**: the list and **+** (new workflow). The **⋯** menu of a row has **Rename**, **Duplicate** and **Delete**. **Executions**: the executions in **This folder** or in **All folders**, with their state and time |
 | Middle | The canvas of the workflow or of the execution that you selected |
 | Right panel | The execution that you selected. See [The execution panel](#the-execution-panel) |
 
@@ -35,7 +35,7 @@ workspaces. Type an absolute path in its filter to use another folder.
 
 ## Build a workflow
 
-Click **+ New**, type a name, and select **Only the trigger** or the preset "Review". The
+Click **+** next to **Workflows**, type a name, and select **Only the trigger** or the preset "Review". The
 workflows are personal: each folder shows the same list.
 
 | Node | What it does |
@@ -51,7 +51,9 @@ On the canvas:
 
 - Drag from the output port of a card to another card to connect them. Drag to an empty area to
   open the node picker. The new node connects to that port.
-- Press Tab, right-click the canvas, or click **+ Add** in the toolbar to open the node picker. It
+- An output port without a connection has a dashed line with **+**. Click **+** to open the node
+  picker. The new node goes after that card and connects to it.
+- Press `N`, right-click the canvas, or click **+ Add** in the toolbar to open the node picker. It
   has **Claude Code agent**, **Codex agent**, **Report** and
   the presets **Code review**, **Business-logic review** and **Security review**. Type to filter,
   use the arrow keys, and press Enter.
@@ -60,7 +62,18 @@ On the canvas:
 - Drag an empty area, or scroll, to pan. Pinch, or scroll with `⌘`, to zoom. The toolbar has
   zoom buttons, **Fit** (`⌘0`) and **Tidy up**, which puts the nodes in columns.
 - Press `⌘Z` and `⌘⇧Z` to undo and redo. The core keeps the last 50 versions in memory.
-- Double-click a card to open its details.
+- Move the pointer onto a card, or select it, to see its buttons: **Edit**, **Execute this node**
+  and **Delete**.
+- Double-click a card, or right-click it and select **Edit**, to open its details.
+- Use the arrow keys to go from card to card. Press Enter to open the details of the selected card.
+- Click **?** at the bottom right of the canvas to see the keys and the gestures.
+
+A card shows the harness of an agent and the first line of its prompt. An agent that can edit
+files has the badge **Can edit**.
+
+When the cards are in columns, a band under each column shows a stage: its number and a name such
+as "Start", "3 in parallel" or "Report". The nodes of a stage can work at the same time. If you
+move the cards out of their columns, the bands go away. Click **Tidy up** to put them back.
 
 Each change saves at once, and there is no Save button. The core finds the errors, and the canvas
 shows them. You can save a workflow with errors, but you cannot execute it.
@@ -128,7 +141,10 @@ tab, which stops the agent.
 ## The execution panel
 
 Click an execution in the left column. The canvas shows the state of each node, and the panel
-shows the execution.
+shows the execution. A bar above the canvas shows the name and the state of the execution, and
+**Back to the workflow** goes back to the canvas that you edit. The canvas of an execution is
+read-only. The band of the stage that works is amber, and the card of a node that works pulses
+slowly.
 
 | Action | What it does |
 |---|---|

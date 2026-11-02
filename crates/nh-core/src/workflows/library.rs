@@ -107,6 +107,7 @@ impl Library {
     fn shown(&self, workflow: &str, text: &str, graph: WorkflowGraph) -> WorkflowShown {
         let history = self.history();
         let entry = history.get(workflow);
+        let stages = graph::stages(&graph);
         WorkflowShown {
             workflow: workflow.to_owned(),
             revision: file::revision(text),
@@ -115,6 +116,7 @@ impl Library {
             can_undo: entry.is_some_and(|h| !h.past.is_empty()),
             can_redo: entry.is_some_and(|h| !h.future.is_empty()),
             path: self.path(workflow).to_string_lossy().into_owned(),
+            stages,
         }
     }
 

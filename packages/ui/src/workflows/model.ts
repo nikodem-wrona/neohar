@@ -12,6 +12,7 @@ import type {
   WorkflowGraph,
   WorkflowNode,
   WorkflowProblem,
+  WorkflowStage,
 } from '@neohar/transport';
 
 /** The size of a card on the canvas, in canvas units. */
@@ -21,6 +22,8 @@ export const NODE_H = 76;
 export const GRID = 20;
 export const ZOOM_MIN = 0.25;
 export const ZOOM_MAX = 2;
+/** The largest zoom of Fit: a small workflow fills more of the area, but not too much. */
+export const FIT_MAX = 1.25;
 
 export interface Point {
   x: number;
@@ -49,15 +52,21 @@ export function zoomAt(view: View, at: Point, factor: number): View {
 }
 
 /** The view that shows every card in an area of `width` by `height`, at most at 100 %. */
-export function fitView(nodes: readonly WorkflowNode[], width: number, height: number): View {
+export function fitView(
+  nodes: readonly WorkflowNode[],
+  width: number,
+  height: number,
+  /** The nodes that show a stub at their output: the view includes the stub and its `+`. */
+  stubbed: ReadonlySet<string> = new Set(),
+): View {
   if (nodes.length === 0 || width <= 0 || height <= 0) return HOME;
   const left = Math.min(...nodes.map((n) => n.x));
   const top = Math.min(...nodes.map((n) => n.y));
-  const right = Math.max(...nodes.map((n) => n.x + NODE_W));
+  const right = Math.max(...nodes.map((n) => n.x + NODE_W + (stubbed.has(n.id) ? STUB + 24 : 0)));
   const bottom = Math.max(...nodes.map((n) => n.y + NODE_H));
   const margin = 48;
   const zoom = Math.min(
-    1,
+    FIT_MAX,
     Math.max(
       ZOOM_MIN,
       Math.min((width - 2 * margin) / (right - left), (height - 2 * margin) / (bottom - top)),
@@ -239,8 +248,122 @@ export function nodeLine(node: WorkflowNode, base?: string | null): string {
   const parts = [harnessName(node.harness)];
   if (node.model) parts.push(node.model);
   if (node.effort) parts.push(node.effort);
-  parts.push(node.can_edit ? 'can edit' : 'read-only');
   return parts.join(' · ');
+}
+
+/** The length of the dashed stub at an output port without a connection, in canvas units. */
+export const STUB = 56;
+/** The gap between a card and the card that its stub adds, in canvas units. */
+export const STUB_GAP = 80;
+
+/** The nodes whose output goes to no node: their output port gets a stub with a `+`. */
+export function openOutputs(graph: WorkflowGraph): Set<string> {
+  const used = new Set(graph.nodes.flatMap((node) => inputsOf(node)));
+  return new Set(graph.nodes.filter((node) => !used.has(node.id)).map((node) => node.id));
+}
+
+/** The end of the stub of a node, and the point of the node that its `+` adds (left middle). */
+export function stubOf(node: Pick<WorkflowNode, 'x' | 'y'>): { end: Point; next: Point } {
+  const out = portOut(node);
+  return {
+    end: { x: out.x + STUB, y: out.y },
+    next: { x: node.x + NODE_W + STUB_GAP, y: out.y },
+  };
+}
+
+/** A stage of the graph as a band under its column of cards, in canvas units. */
+export interface Band {
+  number: number;
+  label: string;
+  left: number;
+  right: number;
+  /** A node of the stage works, is queued or needs you. */
+  active: boolean;
+}
+
+/** The space between the cards of a stage and the edge of its band, in canvas units. */
+export const BAND_PAD = 24;
+
+/**
+ * The bands of the stages that the core gives, with the top and the bottom that they share. There
+ * are no bands when two stages overlap from left to right: the cards are not in columns, and
+ * "Tidy up" puts them back.
+ */
+export function stageBands(
+  stages: readonly WorkflowStage[],
+  nodes: readonly WorkflowNode[],
+  active: ReadonlySet<string> = new Set(),
+): { bands: Band[]; top: number; bottom: number } | null {
+  const byId = new Map(nodes.map((node) => [node.id, node]));
+  const bands: Band[] = [];
+  let top = Infinity;
+  let bottom = -Infinity;
+  for (const stage of stages) {
+    const cards = stage.nodes.flatMap((id) => {
+      const node = byId.get(id);
+      return node ? [node] : [];
+    });
+    if (cards.length === 0) continue;
+    const band: Band = {
+      number: stage.number,
+      label: stage.label,
+      left: Math.min(...cards.map((n) => n.x)) - BAND_PAD,
+      right: Math.max(...cards.map((n) => n.x + NODE_W)) + BAND_PAD,
+      active: cards.some((n) => active.has(n.id)),
+    };
+    const before = bands[bands.length - 1];
+    if (before && band.left < before.right) return null;
+    bands.push(band);
+    top = Math.min(top, ...cards.map((n) => n.y));
+    bottom = Math.max(bottom, ...cards.map((n) => n.y + NODE_H));
+  }
+  if (bands.length < 2) return null;
+  return { bands, top: top - 64, bottom: bottom + BAND_PAD };
+}
+
+/** The states of a node that make its stage the active one. */
+export function isActive(state: NodeState): boolean {
+  return state === 'working' || state === 'queued' || state === 'needs_you';
+}
+
+/** The first line of the prompt of an agent, so that the card says what the agent does. */
+export function promptLine(node: WorkflowNode): string {
+  if (node.kind !== 'agent') return '';
+  for (const line of (node.prompt ?? '').split('\n')) {
+    const text = line.trim();
+    if (text) return text;
+  }
+  return '';
+}
+
+export type Direction = 'left' | 'right' | 'up' | 'down';
+
+/**
+ * The card that an arrow key goes to from `from`: the nearest card whose middle is in that
+ * direction, in a cone of 45° each side. A card straight ahead wins over a nearer one to the side.
+ */
+export function nodeToward(
+  nodes: readonly WorkflowNode[],
+  from: WorkflowNode,
+  direction: Direction,
+): WorkflowNode | undefined {
+  let best: WorkflowNode | undefined;
+  let bestScore = Infinity;
+  for (const node of nodes) {
+    if (node.id === from.id) continue;
+    const dx = node.x - from.x;
+    const dy = node.y - from.y;
+    const ahead =
+      direction === 'right' ? dx : direction === 'left' ? -dx : direction === 'down' ? dy : -dy;
+    const side = direction === 'left' || direction === 'right' ? Math.abs(dy) : Math.abs(dx);
+    if (ahead <= 0 || side > ahead) continue;
+    const score = ahead + 2 * side;
+    if (score < bestScore) {
+      best = node;
+      bestScore = score;
+    }
+  }
+  return best;
 }
 
 export function kindName(kind: WorkflowNode['kind']): string {

@@ -31,6 +31,20 @@ wire! {
         /// The first prompt.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub prompt: Option<String>,
+        /// The images of the first prompt.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        pub images: Vec<HermesImageInput>,
+    }
+
+    /// An image of a prompt: PNG, JPEG, GIF or WebP, at most 10 MiB. The core keeps it in the
+    /// blob store, shows it with the prompt, and sends it to Hermes. Give `data` or `hash`.
+    pub struct HermesImageInput {
+        /// The bytes of the image in base64.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub data: Option<String>,
+        /// The hash of an image of the blob store, for example of a prompt that waited.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub hash: Option<String>,
     }
 
     pub struct HermesStarted {
@@ -43,7 +57,12 @@ wire! {
 
     pub struct HermesPrompt {
         pub chat: ChatId,
+        /// The text. It can be empty when the prompt has images.
+        #[serde(default)]
         pub text: String,
+        /// At most 10 images.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        pub images: Vec<HermesImageInput>,
         /// A second call with the same id sends nothing.
         pub input_id: u64,
     }
@@ -54,6 +73,23 @@ wire! {
         pub request: String,
         /// The `id` of one of its options.
         pub option: String,
+    }
+
+    pub struct HermesCopy {
+        pub chat: ChatId,
+        /// The id of a prompt or an answer of the chat. Without it, the core copies the session
+        /// id of Hermes.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub item: Option<String>,
+        /// Give the text back and do not write the clipboard (a phone writes its own).
+        #[serde(default)]
+        pub return_text: bool,
+    }
+
+    pub struct HermesUnqueue {
+        pub chat: ChatId,
+        /// The `id` of an entry of `queued`.
+        pub id: String,
     }
 
     pub struct HermesSet {

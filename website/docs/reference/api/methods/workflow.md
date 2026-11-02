@@ -90,6 +90,7 @@ An object with no fields: `{}`.
 | `path` | string | yes | The absolute path of the file. |
 | `problems` | [`WorkflowProblem`](/docs/reference/api/types#workflowproblem)[] | yes |  |
 | `revision` | string | yes | The revision of the file. `workflow.save` takes it. |
+| `stages` | [`WorkflowStage`](/docs/reference/api/types#workflowstage)[] |  | The stages of the graph, in order. A node on a loop, or after one, is in no stage. Default: `[]`. |
 | `workflow` | string | yes | The name of the file without `.toml`. |
 
 ## `workflow.create` {#workflow-create}
@@ -119,6 +120,7 @@ An object with no fields: `{}`.
 | `path` | string | yes | The absolute path of the file. |
 | `problems` | [`WorkflowProblem`](/docs/reference/api/types#workflowproblem)[] | yes |  |
 | `revision` | string | yes | The revision of the file. `workflow.save` takes it. |
+| `stages` | [`WorkflowStage`](/docs/reference/api/types#workflowstage)[] |  | The stages of the graph, in order. A node on a loop, or after one, is in no stage. Default: `[]`. |
 | `workflow` | string | yes | The name of the file without `.toml`. |
 
 ## `workflow.save` {#workflow-save}
@@ -149,6 +151,7 @@ An object with no fields: `{}`.
 | `path` | string | yes | The absolute path of the file. |
 | `problems` | [`WorkflowProblem`](/docs/reference/api/types#workflowproblem)[] | yes |  |
 | `revision` | string | yes | The revision of the file. `workflow.save` takes it. |
+| `stages` | [`WorkflowStage`](/docs/reference/api/types#workflowstage)[] |  | The stages of the graph, in order. A node on a loop, or after one, is in no stage. Default: `[]`. |
 | `workflow` | string | yes | The name of the file without `.toml`. |
 
 ## `workflow.rename` {#workflow-rename}
@@ -178,6 +181,7 @@ An object with no fields: `{}`.
 | `path` | string | yes | The absolute path of the file. |
 | `problems` | [`WorkflowProblem`](/docs/reference/api/types#workflowproblem)[] | yes |  |
 | `revision` | string | yes | The revision of the file. `workflow.save` takes it. |
+| `stages` | [`WorkflowStage`](/docs/reference/api/types#workflowstage)[] |  | The stages of the graph, in order. A node on a loop, or after one, is in no stage. Default: `[]`. |
 | `workflow` | string | yes | The name of the file without `.toml`. |
 
 ## `workflow.duplicate` {#workflow-duplicate}
@@ -206,6 +210,7 @@ An object with no fields: `{}`.
 | `path` | string | yes | The absolute path of the file. |
 | `problems` | [`WorkflowProblem`](/docs/reference/api/types#workflowproblem)[] | yes |  |
 | `revision` | string | yes | The revision of the file. `workflow.save` takes it. |
+| `stages` | [`WorkflowStage`](/docs/reference/api/types#workflowstage)[] |  | The stages of the graph, in order. A node on a loop, or after one, is in no stage. Default: `[]`. |
 | `workflow` | string | yes | The name of the file without `.toml`. |
 
 ## `workflow.delete` {#workflow-delete}
@@ -254,6 +259,7 @@ An object with no fields: `{}`.
 | `path` | string | yes | The absolute path of the file. |
 | `problems` | [`WorkflowProblem`](/docs/reference/api/types#workflowproblem)[] | yes |  |
 | `revision` | string | yes | The revision of the file. `workflow.save` takes it. |
+| `stages` | [`WorkflowStage`](/docs/reference/api/types#workflowstage)[] |  | The stages of the graph, in order. A node on a loop, or after one, is in no stage. Default: `[]`. |
 | `workflow` | string | yes | The name of the file without `.toml`. |
 
 ## `workflow.redo` {#workflow-redo}
@@ -282,6 +288,7 @@ An object with no fields: `{}`.
 | `path` | string | yes | The absolute path of the file. |
 | `problems` | [`WorkflowProblem`](/docs/reference/api/types#workflowproblem)[] | yes |  |
 | `revision` | string | yes | The revision of the file. `workflow.save` takes it. |
+| `stages` | [`WorkflowStage`](/docs/reference/api/types#workflowstage)[] |  | The stages of the graph, in order. A node on a loop, or after one, is in no stage. Default: `[]`. |
 | `workflow` | string | yes | The name of the file without `.toml`. |
 
 ## `workflow.layout` {#workflow-layout}
@@ -311,6 +318,7 @@ An object with no fields: `{}`.
 | `path` | string | yes | The absolute path of the file. |
 | `problems` | [`WorkflowProblem`](/docs/reference/api/types#workflowproblem)[] | yes |  |
 | `revision` | string | yes | The revision of the file. `workflow.save` takes it. |
+| `stages` | [`WorkflowStage`](/docs/reference/api/types#workflowstage)[] |  | The stages of the graph, in order. A node on a loop, or after one, is in no stage. Default: `[]`. |
 | `workflow` | string | yes | The name of the file without `.toml`. |
 
 ## `workflow.presets` {#workflow-presets}
@@ -456,6 +464,7 @@ An object with no fields: `{}`.
 |---|---|---|---|
 | `execution` | [`ExecutionValue`](/docs/reference/api/types#executionvalue) | yes |  |
 | `graph` | [`WorkflowGraph`](/docs/reference/api/types#workflowgraph) | yes |  |
+| `stages` | [`WorkflowStage`](/docs/reference/api/types#workflowstage)[] |  | The stages of the graph, as in `WorkflowShown`. Default: `[]`. |
 
 ## `workflow.report` {#workflow-report}
 

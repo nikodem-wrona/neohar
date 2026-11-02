@@ -86,6 +86,18 @@ wire! {
         pub text: String,
     }
 
+    /// A stage of a workflow: the nodes at the same depth. A node starts when its inputs are
+    /// done, so the nodes of a stage can work at the same time.
+    pub struct WorkflowStage {
+        /// The number of the stage, from 1.
+        pub number: u32,
+        /// The name of the stage as a person reads it, for example "Start", "3 in parallel" or
+        /// "Report".
+        pub label: String,
+        /// The ids of the nodes of the stage, from top to bottom.
+        pub nodes: Vec<String>,
+    }
+
     /// A workflow and its errors: the result of `workflow.show` and of each change.
     pub struct WorkflowShown {
         /// The name of the file without `.toml`.
@@ -102,6 +114,9 @@ wire! {
         pub can_redo: bool,
         /// The absolute path of the file.
         pub path: String,
+        /// The stages of the graph, in order. A node on a loop, or after one, is in no stage.
+        #[serde(default)]
+        pub stages: Vec<WorkflowStage>,
     }
 
     /// `workflow.list`: the workflows, as the `workflows` projection has them.
@@ -241,6 +256,9 @@ wire! {
     pub struct WorkflowExecutionShown {
         pub execution: ExecutionValue,
         pub graph: WorkflowGraph,
+        /// The stages of the graph, as in `WorkflowShown`.
+        #[serde(default)]
+        pub stages: Vec<WorkflowStage>,
     }
 
     /// `workflow.retry`, `workflow.skip`: one node of an execution.
