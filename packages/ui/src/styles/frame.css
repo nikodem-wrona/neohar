@@ -256,6 +256,18 @@
     border-left: 1px solid var(--line);
   }
 
+  /* A switch of a view whose view waits for the person has an amber dot. */
+  .drawer-toggle.view-waiting::after {
+    content: '';
+    display: inline-block;
+    width: 6px;
+    height: 6px;
+    margin-left: 4px;
+    border-radius: 50%;
+    background: var(--caution);
+    vertical-align: middle;
+  }
+
   /* --- a narrower window ------------------------------------------------------------------------- */
 
   /* Under 1280 px the field of the command line is narrower. The function keys that move leave

@@ -1,7 +1,7 @@
 ---
 title: "hermes.*"
 description: "The hermes methods."
-sidebar_position: 19
+sidebar_position: 18
 toc_max_heading_level: 2
 ---
 

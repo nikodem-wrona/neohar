@@ -124,16 +124,14 @@ export function createViewState() {
   const renaming = createValue<RenameTarget | null>(null);
   const gitOpen = createValue(false);
   const gitTarget = createValue<GitTarget>({ folder: null, seq: 0 });
-  const workflowsOpen = createValue(false);
-  const workflowsTarget = createValue<GitTarget>({ folder: null, seq: 0 });
   const hermesOpen = createValue(false);
   const layers = createValue(0);
   /**
-   * The side columns before the Git view, the Workflows view or the Hermes view folded them, to
-   * open them again when the view closes. Only one of the views shows at a time.
+   * The side columns before the Git view or the Hermes view folded them, to open them again when
+   * the view closes. Only one of the views shows at a time.
    */
   let unfolded: { left: boolean; drawer: boolean } | null = null;
-  const covered = (): boolean => gitOpen.get() || workflowsOpen.get() || hermesOpen.get();
+  const covered = (): boolean => gitOpen.get() || hermesOpen.get();
   const fold = (): void => {
     if (covered()) return;
     unfolded = { left: leftOpen.get(), drawer: drawerOpen.get() };
@@ -148,7 +146,6 @@ export function createViewState() {
   };
   const openGit = (folder: string | null = null): void => {
     fold();
-    workflowsOpen.set(false);
     hermesOpen.set(false);
     gitOpen.set(true);
     gitTarget.set({ folder, seq: gitTarget.get().seq + 1 });
@@ -158,22 +155,9 @@ export function createViewState() {
     gitOpen.set(false);
     unfold();
   };
-  const openWorkflows = (folder: string | null = null): void => {
-    fold();
-    gitOpen.set(false);
-    hermesOpen.set(false);
-    workflowsOpen.set(true);
-    workflowsTarget.set({ folder, seq: workflowsTarget.get().seq + 1 });
-  };
-  const closeWorkflows = (): void => {
-    if (!workflowsOpen.get()) return;
-    workflowsOpen.set(false);
-    unfold();
-  };
   const openHermes = (): void => {
     fold();
     gitOpen.set(false);
-    workflowsOpen.set(false);
     hermesOpen.set(true);
   };
   const closeHermes = (): void => {
@@ -181,10 +165,9 @@ export function createViewState() {
     hermesOpen.set(false);
     unfold();
   };
-  /** Closes the Git view, the Workflows view or the Hermes view, so that the panes show. */
+  /** Closes the Git view or the Hermes view, so that the panes show. */
   const showPanes = (): void => {
     closeGit();
-    closeWorkflows();
     closeHermes();
   };
   /**
@@ -250,9 +233,6 @@ export function createViewState() {
       } else if (id === 'git.open') {
         if (gitOpen.get()) closeGit();
         else openGit();
-      } else if (id === 'workflows.open') {
-        if (workflowsOpen.get()) closeWorkflows();
-        else openWorkflows();
       } else if (id === 'hermes.open') {
         if (hermesOpen.get()) closeHermes();
         else openHermes();
@@ -282,7 +262,7 @@ export function createViewState() {
     passNext,
     /**
      * Shows a tab of the drawer, and opens the drawer if it is closed. The inbox also closes the
-     * Git view, the Workflows view or the Hermes view.
+     * Git view or the Hermes view.
      */
     showDrawer,
     /**
@@ -304,21 +284,7 @@ export function createViewState() {
       if (gitOpen.get()) closeGit();
       else openGit();
     },
-    /**
-     * The Workflows view covers the panes as the Git view does: a canvas of the workflows of the
-     * person, and their executions in the folder of the window.
-     */
-    workflowsOpen: workflowsOpen as Source<boolean>,
-    /** The last request to show the Workflows view. */
-    workflowsTarget: workflowsTarget as Source<GitTarget>,
-    /** Shows the Workflows view on `folder`, or on the folder of the window. */
-    openWorkflows,
-    closeWorkflows,
-    toggleWorkflows(folder: string | null = null): void {
-      if (workflowsOpen.get()) closeWorkflows();
-      else openWorkflows(folder);
-    },
-    /** The Hermes view covers the panes as the Workflows view does: the chats with Hermes Agent. */
+    /** The Hermes view covers the panes as the Git view does: the chats with Hermes Agent. */
     hermesOpen: hermesOpen as Source<boolean>,
     openHermes,
     closeHermes,

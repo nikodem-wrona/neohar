@@ -140,10 +140,6 @@ ulid_id!(
     DeviceId, "client device"
 );
 ulid_id!(
-    /// One execution of a workflow.
-    ExecutionId, "workflow execution"
-);
-ulid_id!(
     /// A chat with Hermes Agent.
     ChatId, "hermes chat"
 );

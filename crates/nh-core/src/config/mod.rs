@@ -247,16 +247,18 @@ fn merge(base: &mut toml::Table, over: toml::Table) {
 
 /// Keys that an older version had and that this version ignores. A file that still has one is
 /// not wrong: the key gets one line in the log and no warning in `health`.
-const RETIRED: [&str; 4] = [
+const RETIRED: [&str; 5] = [
     "input.confirm_multiline_paste_to_agents",
     "keys.search_open",
+    "keys.workflows_open",
     "search.index_transcripts",
     "update.manifest_check",
 ];
 
 /// Tables that an older version had, with all their keys: `tasks` held the settings of the task
-/// workspaces, which neohar no longer has. They are ignored as the keys of [`RETIRED`] are.
-const RETIRED_TABLES: [&str; 1] = ["tasks"];
+/// workspaces and `workflows` the settings of the workflows, which neohar no longer has. They are
+/// ignored as the keys of [`RETIRED`] are.
+const RETIRED_TABLES: [&str; 2] = ["tasks", "workflows"];
 
 fn is_retired(path: &str) -> bool {
     RETIRED.contains(&path)

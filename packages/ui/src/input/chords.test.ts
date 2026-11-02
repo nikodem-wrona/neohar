@@ -86,7 +86,6 @@ test('the default keys make the default keymap', () => {
     'interaction.answer_next',
     'peek.sibling',
     'git.open',
-    'workflows.open',
     'hermes.open',
     'window.new',
   ]);

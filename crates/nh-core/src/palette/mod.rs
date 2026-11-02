@@ -188,13 +188,6 @@ pub const COMMANDS: &[Spec] = &[
         Needs::Page,
     ),
     spec(
-        "workflows.open",
-        "Workflows: open the Workflows view",
-        "Go to",
-        Some("⌘⇧E"),
-        Needs::Page,
-    ),
-    spec(
         "hermes.open",
         "Hermes: open the chats with Hermes Agent",
         "Go to",
@@ -270,18 +263,14 @@ pub fn commands(layout: &Layout, degraded: Option<&str>) -> Vec<PaletteCommand> 
         ));
     }
     for workspace in &layout.workspaces {
-        for tab in workspace.tabs.iter().filter(|tab| !tab.hidden) {
+        for tab in &workspace.tabs {
             out.push(go(
                 format!("{GO_TAB}{}", tab.id),
                 format!("Go to tab {} / {}", workspace.name, tab.name),
             ));
         }
     }
-    for entry in layout
-        .panes
-        .values()
-        .filter(|entry| !layout.tab_hidden(entry.tab))
-    {
+    for entry in layout.panes.values() {
         let value = layout.pane_value(entry);
         let title = if value.title.is_empty() {
             format!("Go to pane {}", value.handle)

@@ -24,7 +24,7 @@ Do these steps one time, in a terminal:
 ## Chat
 
 Press `⌘⇧H`, or click **Hermes** in the status bar, to open the Hermes view. Do the same to close
-it. The view takes the middle of the window, as the Workflows view does, and the panes continue to
+it. The view takes the middle of the window, as the Git view does, and the panes continue to
 run. The phone app has no Hermes view.
 
 - The pen button at the top of the left column starts a new chat. Hermes works in the folder of

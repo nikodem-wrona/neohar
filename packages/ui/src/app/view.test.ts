@@ -56,21 +56,20 @@ describe('the Git view', () => {
   });
 });
 
-describe('the Workflows view', () => {
+describe('the Hermes view', () => {
   it('takes the place of the Git view and keeps the columns of before both', () => {
     const view = createViewState();
     view.drawerOpen.set(false);
     view.openGit('/w/app');
-    view.openWorkflows('/w/app');
+    view.openHermes();
     expect([
       view.gitOpen.get(),
-      view.workflowsOpen.get(),
+      view.hermesOpen.get(),
       view.leftOpen.get(),
       view.drawerOpen.get(),
     ]).toEqual([false, true, false, false]);
-    expect(view.workflowsTarget.get().folder).toBe('/w/app');
-    view.closeWorkflows();
-    expect([view.workflowsOpen.get(), view.leftOpen.get(), view.drawerOpen.get()]).toEqual([
+    view.closeHermes();
+    expect([view.hermesOpen.get(), view.leftOpen.get(), view.drawerOpen.get()]).toEqual([
       false,
       true,
       false,
@@ -79,36 +78,35 @@ describe('the Workflows view', () => {
 
   it('opens and closes with the command of the palette', () => {
     const view = createViewState();
-    view.pageAction('workflows.open');
-    expect([view.workflowsOpen.get(), view.workflowsTarget.get().folder]).toEqual([true, null]);
-    view.pageAction('workflows.open');
-    expect(view.workflowsOpen.get()).toBe(false);
+    view.pageAction('hermes.open');
+    expect(view.hermesOpen.get()).toBe(true);
+    view.pageAction('hermes.open');
+    expect(view.hermesOpen.get()).toBe(false);
   });
 });
 
 describe('a click on an agent or on the inbox', () => {
   it('closes the view that covers the panes and opens the columns of before', () => {
-    for (const open of ['git.open', 'workflows.open', 'hermes.open']) {
+    for (const open of ['git.open', 'hermes.open']) {
       const view = createViewState();
       view.drawerOpen.set(false);
       view.pageAction(open);
       view.showPanes();
       expect([
         view.gitOpen.get(),
-        view.workflowsOpen.get(),
         view.hermesOpen.get(),
         view.leftOpen.get(),
         view.drawerOpen.get(),
-      ]).toEqual([false, false, false, true, false]);
+      ]).toEqual([false, false, true, false]);
     }
   });
 
   it('closes the view for the inbox and shows the inbox in the drawer', () => {
     const view = createViewState();
     view.drawerTab.set('files');
-    view.openWorkflows();
+    view.openGit();
     view.showDrawer('inbox');
-    expect([view.workflowsOpen.get(), view.drawerOpen.get(), view.drawerTab.get()]).toEqual([
+    expect([view.gitOpen.get(), view.drawerOpen.get(), view.drawerTab.get()]).toEqual([
       false,
       true,
       'inbox',

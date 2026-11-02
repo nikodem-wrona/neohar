@@ -253,15 +253,6 @@ function StripMenuItems(props: { pane: string; onShow: (pane: string) => void })
       >
         Show in Git view
       </ContextMenuItem>
-      <ContextMenuItem
-        className={item}
-        disabled={!folder}
-        onSelect={() => {
-          if (folder) view.openWorkflows(folder);
-        }}
-      >
-        Execute a workflow here
-      </ContextMenuItem>
     </>
   );
 }

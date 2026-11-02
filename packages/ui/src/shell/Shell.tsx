@@ -38,7 +38,6 @@ import { Board } from '../board/Board';
 import { TooltipProvider } from '../components/ui/tooltip';
 import { Toasts } from './Toasts';
 import { GitView } from '../git/GitView';
-import { windowFolder } from '../files/folder';
 import { CloseConfirm } from './CloseConfirm';
 import { FailureBanner } from './FailureBanner';
 import { HealthBanner } from './HealthBanner';
@@ -139,18 +138,10 @@ export function Shell(props: ShellProps = {}) {
   const columns = useValue(view.columns);
   const dragging = useValue(dragged) !== null;
   const linkDown = useSelect(stores.link, (state) => linkIsDown(state.byKey['_']?.state));
-  // A phone has no Git view and no Workflows view in this version.
+  // A phone has no Git view and no Hermes view in this version.
   const gitShown = useValue(view.gitOpen) && form !== 'phone';
-  const workflowsShown = useValue(view.workflowsOpen) && form !== 'phone';
   const hermesShown = useValue(view.hermesOpen) && form !== 'phone';
-  // The Workflows view loads when it opens the first time, so the window starts without it.
-  type WorkflowsModule = typeof import('../workflows/WorkflowsView');
-  const [workflowsModule, setWorkflowsModule] = useState<WorkflowsModule | null>(null);
-  useEffect(() => {
-    if (!workflowsShown || workflowsModule) return;
-    import('../workflows/WorkflowsView').then((module) => setWorkflowsModule(module), report);
-  }, [workflowsShown, workflowsModule, report]);
-  // The Hermes view loads when it opens the first time too.
+  // The Hermes view loads when it opens the first time, so the window starts without it.
   type HermesModule = typeof import('../hermes/HermesView');
   const [hermesModule, setHermesModule] = useState<HermesModule | null>(null);
   useEffect(() => {
@@ -189,9 +180,6 @@ export function Shell(props: ShellProps = {}) {
       togglePalette: () => view.paletteOpen.set(!view.paletteOpen.get()),
       toggleGit: () => {
         if (form !== 'phone') view.toggleGit();
-      },
-      toggleWorkflows: () => {
-        if (form !== 'phone') view.toggleWorkflows(windowFolder(stores, windowId) ?? null);
       },
       toggleHermes: () => {
         if (form !== 'phone') view.toggleHermes();
@@ -333,9 +321,8 @@ export function Shell(props: ShellProps = {}) {
       for (const stop of folds) stop();
     };
   }, [actions, latestKeymap, render, report, transport, view, windowId]);
-  // While the Git view, the Workflows view or the Hermes view covers the panes, the window draws
-  // none of them.
-  const panesHidden = gitShown || workflowsShown || hermesShown;
+  // While the Git view or the Hermes view covers the panes, the window draws none of them.
+  const panesHidden = gitShown || hermesShown;
   useEffect(() => {
     reporting.current?.setPanesHidden(panesHidden);
   }, [panesHidden]);
@@ -414,12 +401,10 @@ export function Shell(props: ShellProps = {}) {
           <HealthBanner />
           <LinkBanner />
           <FailureBanner />
-          {/* The Git view and the Workflows view take the place of the tab bar and the panes. The
+          {/* The Git view and the Hermes view take the place of the tab bar and the panes. The
             panes keep running. */}
           {hermesShown ? (
             <HermesFrame module={hermesModule} />
-          ) : workflowsShown ? (
-            <WorkflowsFrame module={workflowsModule} />
           ) : gitShown ? (
             <GitView />
           ) : (
@@ -479,14 +464,5 @@ function HermesFrame(props: { module: typeof import('../hermes/HermesView') | nu
     <props.module.HermesView />
   ) : (
     <p className="git-empty git-center">Opening the Hermes view…</p>
-  );
-}
-
-/** The Workflows view, once its chunk is there. */
-function WorkflowsFrame(props: { module: typeof import('../workflows/WorkflowsView') | null }) {
-  return props.module ? (
-    <props.module.WorkflowsView />
-  ) : (
-    <p className="git-empty git-center">Opening the Workflows view…</p>
   );
 }

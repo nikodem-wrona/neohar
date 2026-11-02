@@ -1,7 +1,7 @@
 ---
 title: "nh hermes"
 description: "Chats with Hermes Agent, as the Hermes view shows them"
-sidebar_position: 20
+sidebar_position: 19
 ---
 
 :::info[Generated page]

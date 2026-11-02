@@ -62,6 +62,11 @@ const MIGRATIONS: &[Migration] = &[
         sql: include_str!("../migrations/0021_hermes.sql"),
         rebuilds_tables: false,
     },
+    Migration {
+        version: 22,
+        sql: include_str!("../migrations/0022_drop_workflows.sql"),
+        rebuilds_tables: false,
+    },
 ];
 
 /// The schema version that this build writes.

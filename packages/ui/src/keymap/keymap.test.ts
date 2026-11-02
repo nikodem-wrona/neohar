@@ -37,7 +37,6 @@ function context(overrides: Partial<ActionContext> = {}) {
     showDrawer: (tab) => drawer.push(tab),
     togglePalette: () => drawer.push('palette'),
     toggleGit: () => drawer.push('git'),
-    toggleWorkflows: () => drawer.push('workflows'),
     toggleHermes: () => drawer.push('hermes'),
     focusCard: (id) => drawer.push(`card:${id}`),
     ...overrides,
@@ -86,8 +85,8 @@ test('a new window, the inbox, the palette, and the commands of later packages',
   expect(drawer).toEqual(['inbox', 'palette']);
   expect(runCommand('git.open', ctx)).toBe(true);
   expect(drawer).toEqual(['inbox', 'palette', 'git']);
-  expect(runCommand('workflows.open', ctx)).toBe(true);
-  expect(drawer).toEqual(['inbox', 'palette', 'git', 'workflows']);
+  expect(runCommand('hermes.open', ctx)).toBe(true);
+  expect(drawer).toEqual(['inbox', 'palette', 'git', 'hermes']);
   // The key of the peek is reserved, and nothing happens.
   expect(runCommand('peek.sibling', ctx)).toBe(true);
   expect(calls).toHaveLength(1);

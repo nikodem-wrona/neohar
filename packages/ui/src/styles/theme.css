@@ -6,10 +6,9 @@
 
    The utilities are in the last layer, so that a class of a component wins over the rules of the
    chrome. `index.css` gives the order of the layers. The preflight of Tailwind is not here: it
-   resets every element, and the custom parts of the chrome (the panes, the board, the canvas of
-   the workflows) keep their look on the reset of `base.css`. The parts of a shadcn/ui component
-   have the attribute `data-slot`, and the reset under this comment gives them what the preflight
-   gives. */
+   resets every element, and the custom parts of the chrome (the panes, the board) keep their look
+   on the reset of `base.css`. The parts of a shadcn/ui component have the attribute `data-slot`,
+   and the reset under this comment gives them what the preflight gives. */
 @import 'tailwindcss/theme.css' layer(theme);
 @import 'tailwindcss/utilities.css' layer(utilities) source(none);
 @import 'tw-animate-css';

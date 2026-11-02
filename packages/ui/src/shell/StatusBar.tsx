@@ -1,6 +1,6 @@
 // The status bar: the function keys on the left, then the limits of the harnesses, the warnings of
 // the core, the renderer when it fell back to `canvas2d`, the machine, and, after a rule, the
-// switches of the Git view and of the Workflows view as one group. The left column and the drawer
+// switches of the Git view and of the Hermes view as one group. The left column and the drawer
 // fold and open from their own arrows and rails. A key cap shows the chord of the settings and runs
 // the same command when it is clicked. The caps are gray, and the cap of Answer is amber while an
 // agent waits.
@@ -18,7 +18,6 @@ import { useRows, useSelect, useValue } from '../lib/hooks';
 import { cn } from '../lib/utils';
 import { hasUsage, limitText, usageText } from '../timeline/model';
 import { useProjectionStore } from '../stores';
-import { needsYou } from '../workflows/model';
 import { Cap } from './Cap';
 import { chordText, FUNCTION_KEYS } from './keys';
 import { Tip } from './Tip';
@@ -29,9 +28,6 @@ const VIEW_SWITCH =
 
 export function StatusBar(props: { actions: ActionContext; keymap: Keymap }) {
   const { stores, view, platform, form, transport } = useApp();
-  // The switch of the Workflows view has a mark while an execution is paused or waits for you.
-  const executions = useProjectionStore(transport, 'workflow_executions');
-  const workflowsWait = useRows(executions).some(needsYou);
   // The switch of the Hermes view has a mark while a chat waits for an approval.
   const hermesWait = useRows(useProjectionStore(transport, 'hermes_chats')).some(
     (chat) => chat.state === 'waiting',
@@ -45,7 +41,6 @@ export function StatusBar(props: { actions: ActionContext; keymap: Keymap }) {
   const limits = useRows(stores.limits);
   const passNext = useValue(view.passNext);
   const gitOpen = useValue(view.gitOpen);
-  const workflowsOpen = useValue(view.workflowsOpen);
   const hermesOpen = useValue(view.hermesOpen);
   return (
     <footer className="statusbar">
@@ -136,23 +131,6 @@ export function StatusBar(props: { actions: ActionContext; keymap: Keymap }) {
           </Tip>
           <Tip
             text={
-              workflowsWait
-                ? 'An execution of a workflow is paused or waits for you'
-                : 'The workflows of agents, and their executions in the folder of this window'
-            }
-            side="top"
-          >
-            <Button
-              variant="ghost"
-              className={cn(VIEW_SWITCH, { 'wf-waiting': workflowsWait })}
-              aria-pressed={workflowsOpen}
-              onClick={() => props.actions.toggleWorkflows()}
-            >
-              Workflows
-            </Button>
-          </Tip>
-          <Tip
-            text={
               hermesWait
                 ? 'A chat with Hermes waits for an approval'
                 : 'The chats with Hermes Agent'
@@ -161,7 +139,7 @@ export function StatusBar(props: { actions: ActionContext; keymap: Keymap }) {
           >
             <Button
               variant="ghost"
-              className={cn(VIEW_SWITCH, { 'wf-waiting': hermesWait })}
+              className={cn(VIEW_SWITCH, { 'view-waiting': hermesWait })}
               aria-pressed={hermesOpen}
               onClick={() => props.actions.toggleHermes()}
             >
