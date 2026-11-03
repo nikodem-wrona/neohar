@@ -1,11 +1,20 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- The master of the icon of neohar: a black square with three white strips, the top one
-     with a green edge, as the board shows an agent that works. `cargo tauri icon icons/icon.svg`
+<!-- The master of the icon of neohar: a white lowercase n on a black square, with a green dot
+     at its top right, as the board shows an agent that works. `cargo tauri icon icons/icon.svg`
      makes the sizes and icon.icns. The colours are the tokens of packages/ui/src/styles/tokens.css. -->
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
-  <rect x="103" y="103" width="818" height="818" rx="182" fill="#000000" stroke="#3d3d3d" stroke-width="6"/>
-  <rect x="232" y="300" width="560" height="112" rx="10" fill="#f2f2f2"/>
-  <path d="M242 300h38v112h-38a10 10 0 0 1-10-10v-92a10 10 0 0 1 10-10z" fill="#4aea7d"/>
-  <rect x="232" y="456" width="560" height="112" rx="10" fill="#f2f2f2"/>
-  <rect x="232" y="612" width="560" height="112" rx="10" fill="#f2f2f2"/>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1c1c1c"/>
+      <stop offset="1" stop-color="#000000"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#4aea7d" stop-opacity="0.45"/>
+      <stop offset="1" stop-color="#4aea7d" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#bg)" stroke="#333333" stroke-width="4"/>
+  <path d="M330 720V470a182 182 0 0 1 364 0v250" fill="none" stroke="#f2f2f2" stroke-width="104" stroke-linecap="round"/>
+  <circle cx="694" cy="300" r="140" fill="url(#glow)"/>
+  <circle cx="694" cy="300" r="62" fill="#4aea7d"/>
 </svg>
