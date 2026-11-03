@@ -163,6 +163,72 @@ export function moveIndex(count: number, at: number, key: string): number | null
   }
 }
 
+/**
+ * The index of the file after `at` (`by` 1) or before it (`by` -1) among `count` files, or `null`
+ * at either end. With no file picked, both go to the first file.
+ */
+export function stepIndex(count: number, at: number, by: 1 | -1): number | null {
+  if (count === 0) return null;
+  if (at < 0) return 0;
+  const to = at + by;
+  return to >= 0 && to < count ? to : null;
+}
+
+/** The step of a key of the Git view: `j` goes to the next file and `k` to the one before. */
+export function stepOfKey(key: string): 1 | -1 | null {
+  if (key === 'j') return 1;
+  if (key === 'k') return -1;
+  return null;
+}
+
+/** Where a file is among the files of the diff: "3 of 23". */
+export function positionText(at: number, count: number): string {
+  return at < 0 ? `${count} files` : `${at + 1} of ${count}`;
+}
+
+/** The folder of a file row, after the name: "crates/nh-core/src" from "crates/nh-core/src/". */
+export function folderText(dir: string): string {
+  return dir.endsWith('/') ? dir.slice(0, -1) : dir;
+}
+
+/** The tone of the mark of an agent: green while it works, amber while it waits for you. */
+export type AgentTone = 'live' | 'caution' | 'quiet';
+
+export function agentTone(state: GitAgentState): AgentTone {
+  switch (state) {
+    case 'starting':
+    case 'working':
+      return 'live';
+    case 'waiting':
+      return 'caution';
+    default:
+      return 'quiet';
+  }
+}
+
+/** The tone of a group of agents: amber when one waits for you, else green when one works. */
+export function agentsTone(agents: readonly GitAgent[] | undefined): AgentTone | null {
+  if (!agents || agents.length === 0) return null;
+  const tones = agents.map((agent) => agentTone(agent.state));
+  if (tones.includes('caution')) return 'caution';
+  return tones.includes('live') ? 'live' : 'quiet';
+}
+
+/** The lines of a commit message that show before "Show the whole message". */
+export const BODY_LINES = 3;
+
+/** Whether a commit message has more lines than the fold shows. */
+export function bodyFolds(body: string): boolean {
+  return body.split('\n').length > BODY_LINES;
+}
+
+/**
+ * The most rows of a diff that wrap their lines. A wrapped row has no fixed height, so the box
+ * paints all of them; a longer diff keeps one line for each row and paints only the rows on screen.
+ * The diff pane says the limit in words: change both.
+ */
+export const WRAP_MAX_ROWS = 4000;
+
 /** Whether a text that the person typed in the Repository menu is a path to add. */
 export function isAbsolutePath(text: string): boolean {
   return text.trim().startsWith('/');
@@ -261,6 +327,11 @@ export function diffRows(file: FileDiff): DiffRow[] {
     { kind: 'hunk', header: hunk.header },
     ...hunk.lines.map((line): DiffRow => ({ kind: 'line', line })),
   ]);
+}
+
+/** The rows of a diff: the header of each hunk and its lines. */
+export function diffRowCount(file: FileDiff): number {
+  return file.hunks.reduce((sum, hunk) => sum + 1 + hunk.lines.length, 0);
 }
 
 /**

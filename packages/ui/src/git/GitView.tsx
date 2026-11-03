@@ -16,6 +16,10 @@
 //
 // The core runs git only in a repository that the person trusts. For another one, `git_head` has
 // `trust`, and the view shows the prompt of `TrustPrompt` in place of the changes and the history.
+//
+// The agents of the worktree are marks in the top bar: a click shows the pane of the agent. The
+// Worktree menu shows only when the repository has more than one worktree. `j` and `k` go to the
+// next and the previous file of the diff, and the rule after the side changes its width.
 
 import {
   type ChangeRow,
@@ -24,13 +28,15 @@ import {
   type Params,
   RpcError,
 } from '@neohar/transport';
-import { type KeyboardEvent, useEffect, useRef, useState } from 'react';
+import { X } from 'lucide-react';
+import { type CSSProperties, type KeyboardEvent, useEffect, useRef, useState } from 'react';
 import { useApp } from '../app/context';
 import { showPane } from '../app/show';
 import { Button } from '../components/ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../components/ui/tabs';
 import { windowFolder } from '../files/folder';
 import { useRows, useSelect, useValue } from '../lib/hooks';
+import { Gutter } from '../shell/Gutter';
 import { cn } from '../lib/utils';
 import { useProjectionStore } from '../stores';
 import { type GitAnswer, GitConfirm } from './GitConfirm';
@@ -38,9 +44,10 @@ import { GitChanges } from './GitChanges';
 import { GitHistory } from './GitHistory';
 import { GitMenu, type MenuGroup } from './Menu';
 import { TrustPrompt } from './TrustPrompt';
+import { GitAgents } from './GitAgents';
 import {
   agentsLabel,
-  agentsText,
+  agentsTone,
   branchFacts,
   branchGroups,
   branchTitle,
@@ -49,6 +56,7 @@ import {
   isAbsolutePath,
   questionOf,
   repoFacts,
+  stepOfKey,
   trackText,
   worktreeFacts,
 } from './model';
@@ -76,6 +84,11 @@ export function GitView() {
   } | null>(null);
   const askSeq = useRef(0);
   const root = useRef<HTMLElement>(null);
+  /** Long lines of the diff go on more lines. */
+  const [wrap, setWrap] = useState(false);
+  /** The step of the side that shows: the keys `j` and `k` go through it. */
+  const stepper = useRef<((by: 1 | -1) => void) | null>(null);
+  const widths = useValue(view.columns);
 
   const follow = (path: string): void => {
     run('git.follow', { window: windowId, path });
@@ -113,7 +126,8 @@ export function GitView() {
         key: row.path,
         title: row.name,
         detail: worktreeFacts(row),
-        agents: agentsLabel(row.agents) ?? 'no agent',
+        agents: agentsLabel(row.agents) ?? 'No agent',
+        agentTone: agentsTone(row.agents),
         current: row.current === true,
         disabled: row.prunable === true,
       })),
@@ -203,19 +217,34 @@ export function GitView() {
       .catch(report);
   };
 
-  const showFirstAgent = (): void => {
-    const pane = shown?.agents?.[0]?.pane;
-    if (!pane) return;
+  const showAgent = (pane: string): void => {
     showPane(transport, windowId, pane)
       .then(() => view.closeGit())
       .catch(report);
   };
 
   const onKey = (event: KeyboardEvent): void => {
-    if (event.key !== 'Escape' || event.defaultPrevented) return;
+    if (event.defaultPrevented) return;
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      view.closeGit();
+      return;
+    }
+    // `j` and `k` step through the files, except in a field or with a modifier.
+    const by = stepOfKey(event.key);
+    const target = event.target as HTMLElement;
+    if (by === null || event.metaKey || event.ctrlKey || event.altKey) return;
+    if (target.closest('input, textarea, [contenteditable="true"], [role="dialog"]')) return;
     event.preventDefault();
-    view.closeGit();
+    stepper.current?.(by);
   };
+
+  /** "Open a pane here": in the Worktree menu, or in the Repository menu without one. */
+  const paneAction = shown?.worktree
+    ? [{ label: 'Open a pane in this worktree', run: openPane }]
+    : [];
+  const manyWorktrees = worktreeRows.length > 1;
+  const ahead = shown?.ahead ?? 0;
 
   /** The content under the banners: the folder, the trust prompt, or the changes and history. */
   const body = (current: GitHead) => {
@@ -249,6 +278,14 @@ export function GitView() {
           </TabsTrigger>
           <TabsTrigger value="history" className={TAB}>
             History
+            {ahead > 0 ? (
+              <span
+                className="ml-[1ch] font-mono text-(length:--size-data) font-normal text-(--caution)"
+                title={`${ahead} ${ahead === 1 ? 'commit' : 'commits'} not pushed`}
+              >
+                {ahead}↑
+              </span>
+            ) : null}
           </TabsTrigger>
         </TabsList>
         <TabsContent value="changes" className="contents">
@@ -257,18 +294,38 @@ export function GitView() {
             subject={subject}
             truncated={current.changes?.truncated ?? false}
             counted={current.changes !== undefined}
+            wrap={wrap}
+            onWrap={setWrap}
+            stepper={stepper}
           />
         </TabsContent>
         <TabsContent value="history" className="contents">
-          <GitHistory head={current.commit ?? null} subject={subject} />
+          <GitHistory
+            head={current.commit ?? null}
+            subject={subject}
+            wrap={wrap}
+            onWrap={setWrap}
+            stepper={stepper}
+          />
         </TabsContent>
+        <Gutter column="gitSide" direction={1} label="Width of the side of the Git view" />
       </Tabs>
     );
   };
 
-  const agents = agentsText(shown?.agents);
+  const style = {
+    '--git-side-w': `${widths.gitSide}ch`,
+    '--git-files-w': `${widths.gitFiles}ch`,
+  } as CSSProperties;
   return (
-    <section className="git-view" aria-label="Git view" tabIndex={-1} ref={root} onKeyDown={onKey}>
+    <section
+      className="git-view"
+      aria-label="Git view"
+      tabIndex={-1}
+      ref={root}
+      onKeyDown={onKey}
+      style={style}
+    >
       <header className="git-bar">
         <GitMenu
           label="Repository"
@@ -289,40 +346,33 @@ export function GitView() {
                     },
                   },
                 ]
-              : []
+              : manyWorktrees
+                ? []
+                : paneAction
           }
           empty="No repository matches. Type the absolute path of a folder to add its repository."
         />
-        <GitMenu
-          label="Worktree"
-          value={shown?.worktree_name ?? '—'}
-          note={agentsLabel(shown?.agents)}
-          groups={worktreeGroups}
-          onPick={follow}
-          actions={() =>
-            shown?.worktree ? [{ label: 'Open a pane in this worktree', run: openPane }] : []
-          }
-          empty="No worktree."
-        />
+        {manyWorktrees ? (
+          <GitMenu
+            label="Worktree"
+            value={shown?.worktree_name ?? '—'}
+            note={agentsLabel(shown?.agents)}
+            groups={worktreeGroups}
+            onPick={follow}
+            actions={() => paneAction}
+            empty="No worktree."
+          />
+        ) : null}
         <GitMenu
           label="Branch"
           value={shown ? branchTitle(shown) : '—'}
           note={trackText(shown?.ahead, shown?.behind) || null}
+          noteTone={ahead > 0 ? 'caution' : undefined}
           groups={branchMenu}
           onPick={pickBranch}
           empty="No branch matches."
         />
-        {agents ? (
-          <Button
-            variant="ghost"
-            size="xs"
-            className="text-sm font-normal text-live"
-            title="Show the pane of the first agent"
-            onClick={showFirstAgent}
-          >
-            {agents}
-          </Button>
-        ) : null}
+        <GitAgents agents={shown?.agents ?? []} onShow={showAgent} />
         <span className="git-spacer" />
         {remote ? (
           // Fetch or pull, with the time of the last fetch under it. A pull is the action that goes.
@@ -351,12 +401,13 @@ export function GitView() {
         ) : null}
         <Button
           variant="ghost"
-          size="xs"
-          className="text-sm font-normal text-muted-foreground"
+          size="icon"
+          className="size-7 text-muted-foreground hover:text-foreground"
+          aria-label="Close the Git view"
           title="Close the Git view (Esc)"
           onClick={() => view.closeGit()}
         >
-          Close
+          <X className="size-4" />
         </Button>
       </header>
       {shown?.error ? (

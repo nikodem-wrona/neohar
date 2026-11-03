@@ -67,23 +67,32 @@ export interface GitTarget {
 export interface Columns {
   left: number;
   drawer: number;
+  /** The side of the Git view: the changed files or the commits. */
+  gitSide: number;
+  /** The files of a commit in the History of the Git view. */
+  gitFiles: number;
 }
 
 export const COLUMN_LIMITS: Readonly<Record<keyof Columns, { min: number; max: number }>> = {
   left: { min: 20, max: 80 },
   drawer: { min: 32, max: 96 },
+  gitSide: { min: 28, max: 96 },
+  gitFiles: { min: 24, max: 80 },
 };
 
 /** The left column has the workspaces only, so it is narrower than the monitor was. */
-const DEFAULT_COLUMNS: Columns = { left: 28, drawer: 44 };
+const DEFAULT_COLUMNS: Columns = { left: 28, drawer: 44, gitSide: 44, gitFiles: 34 };
 /**
- * The key and the shape of the stored widths do not change: the width of the left column is in
- * the field `monitor`, so a width that the person set for the monitor stays.
+ * The key and the old fields of the stored widths do not change, and new fields only append: the
+ * width of the left column is in the field `monitor`, so a width that the person set for the
+ * monitor stays.
  */
 const COLUMNS_KEY = 'neohar.columns';
 interface Stored {
   monitor?: unknown;
   drawer?: unknown;
+  git_side?: unknown;
+  git_files?: unknown;
 }
 
 /** A width in its limits, in whole characters. */
@@ -97,10 +106,14 @@ function storedColumns(): Columns {
   try {
     const kept = JSON.parse(globalThis.localStorage?.getItem(COLUMNS_KEY) ?? 'null') as unknown;
     if (typeof kept !== 'object' || kept === null) return DEFAULT_COLUMNS;
-    const { monitor, drawer } = kept as Stored;
+    const { monitor, drawer, git_side: gitSide, git_files: gitFiles } = kept as Stored;
+    const width = (column: keyof Columns, value: unknown): number =>
+      typeof value === 'number' ? clampColumn(column, value) : DEFAULT_COLUMNS[column];
     return {
-      left: typeof monitor === 'number' ? clampColumn('left', monitor) : DEFAULT_COLUMNS.left,
-      drawer: typeof drawer === 'number' ? clampColumn('drawer', drawer) : DEFAULT_COLUMNS.drawer,
+      left: width('left', monitor),
+      drawer: width('drawer', drawer),
+      gitSide: width('gitSide', gitSide),
+      gitFiles: width('gitFiles', gitFiles),
     };
   } catch {
     return DEFAULT_COLUMNS;
@@ -186,7 +199,12 @@ export function createViewState() {
       const next = { ...columns.get(), [column]: clampColumn(column, width) };
       columns.set(next);
       try {
-        const stored: Stored = { monitor: next.left, drawer: next.drawer };
+        const stored: Stored = {
+          monitor: next.left,
+          drawer: next.drawer,
+          git_side: next.gitSide,
+          git_files: next.gitFiles,
+        };
         globalThis.localStorage?.setItem(COLUMNS_KEY, JSON.stringify(stored));
       } catch {
         // The width stays for this page only.

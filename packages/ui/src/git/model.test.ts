@@ -9,6 +9,13 @@ import type {
 import {
   agentLabel,
   agentsLabel,
+  agentTone,
+  agentsTone,
+  bodyFolds,
+  folderText,
+  positionText,
+  stepIndex,
+  stepOfKey,
   agentsText,
   branchFacts,
   branchGroups,
@@ -239,4 +246,43 @@ test('a list paints the rows on screen and a few more on each side, within the l
   expect(visibleRows(20_000, 18_000, 360, 18, 20)).toEqual({ start: 980, end: 1041 });
   expect(visibleRows(30, 18_000, 360, 18, 20)).toEqual({ start: 30, end: 30 });
   expect(visibleRows(0, 0, 360, 18, 20)).toEqual({ start: 0, end: 0 });
+});
+
+test('a step goes to the next or the previous file and stops at the ends', () => {
+  expect(stepIndex(0, -1, 1)).toBeNull();
+  expect(stepIndex(3, -1, 1)).toBe(0);
+  expect(stepIndex(3, -1, -1)).toBe(0);
+  expect(stepIndex(3, 0, 1)).toBe(1);
+  expect(stepIndex(3, 2, 1)).toBeNull();
+  expect(stepIndex(3, 0, -1)).toBeNull();
+  expect(stepOfKey('j')).toBe(1);
+  expect(stepOfKey('k')).toBe(-1);
+  expect(stepOfKey('J')).toBeNull();
+});
+
+test('the position of a file and the folder of a row', () => {
+  expect(positionText(2, 23)).toBe('3 of 23');
+  expect(positionText(-1, 23)).toBe('23 files');
+  expect(folderText('crates/nh-core/src/')).toBe('crates/nh-core/src');
+  expect(folderText('')).toBe('');
+});
+
+test('an agent that works is green, one that waits is amber, the others are quiet', () => {
+  expect(agentTone('working')).toBe('live');
+  expect(agentTone('starting')).toBe('live');
+  expect(agentTone('waiting')).toBe('caution');
+  expect(agentTone('idle')).toBe('quiet');
+  expect(agentTone('unknown')).toBe('quiet');
+});
+
+test('a message of more than three lines folds', () => {
+  expect(bodyFolds('one\ntwo\nthree')).toBe(false);
+  expect(bodyFolds('one\ntwo\nthree\nfour')).toBe(true);
+});
+
+test('a group of agents takes the tone of the one that needs you most', () => {
+  expect(agentsTone([])).toBeNull();
+  expect(agentsTone([agent('idle'), agent('working')])).toBe('live');
+  expect(agentsTone([agent('working'), agent('waiting')])).toBe('caution');
+  expect(agentsTone([agent('exited')])).toBe('quiet');
 });

@@ -102,15 +102,20 @@ repository that you do not trust, the view shows the prompt of
 
 | Part | What it shows |
 |---|---|
-| Repository menu | The repositories of the workspaces and of the panes, and the ones that you added. Type an absolute path to add the repository of that folder |
-| Worktree menu | The worktrees of the repository, each with its branch, its changed files and its agents, for example "Claude Code · working". **Open a pane in this worktree** makes a tab there |
+| Repository menu | The repositories of the workspaces and of the panes, and the ones that you added. Type an absolute path to add the repository of that folder. When the repository has one worktree, **Open a pane in this worktree** is in this menu |
+| Worktree menu | Only when the repository has more than one worktree. The worktrees of the repository, each with its branch, its changed files and its agents, for example "Claude Code · working". **Open a pane in this worktree** makes a tab there |
 | Branch menu | The current branch, the recent ones, the other local ones and the remote ones. Pick a branch to switch the worktree to it. A remote branch with no local branch gets a local branch that tracks it |
-| Agents | "2 agents in this worktree". Click it to show the pane of the first agent |
+| Agents | One mark for each agent in the worktree, with its state: green when it works, amber when it waits for you. Click a mark to show the pane of that agent |
 | Fetch | **Fetch origin**, or **Pull origin 3↓** when the branch is behind, with the time of the last fetch under it. A pull is a fast-forward only |
-| Changes | What is not committed, from `HEAD`, with a filter. Click a file to show its diff |
-| History | The commits of `HEAD`, the newest first, with their branches and tags. An arrow marks a commit that no remote branch has. Click a commit to show its message and its files, and a file to show its diff |
+| Changes | What is not committed, from `HEAD`, with a filter. The view shows the diff of the first file. Click a file to show its diff |
+| History | The commits of `HEAD`, the newest first, with their branches and tags. An amber dot marks a commit that no remote branch has, and the History tab shows their number, for example "1↑". The view shows the newest commit: its message above, its files on the left and the diff of a file on the right. Click a commit or a file to show it |
 
 Each menu has a filter field. Type to filter, use the arrow keys to move, and press Enter to pick.
+
+The bar above a diff shows the position of the file, for example "3 of 23". Press `j` for the next
+file and `k` for the previous file, or click the arrows. The other buttons wrap the long lines and
+copy the path of the file. A diff of more than 4,000 lines does not wrap. To change the width of
+the list or of the files of a commit, drag the line at its right side.
 An agent is in a worktree when the folder of its pane is in it. A worktree inside another one, as
 Claude Code makes them under `.claude/worktrees/`, has its own agents.
 

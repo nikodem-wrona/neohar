@@ -2,6 +2,10 @@
 // on screen and some more on each side: each row has the same height, and a spacer of the whole
 // height keeps the scroll bar true. A row keeps its line on one line and the box scrolls to the
 // side, so that every row has its height.
+//
+// With `wrap`, a long line goes on more lines and a row has no fixed height. The box then paints
+// every row, and the browser skips the work of the rows off screen (`content-visibility`). The
+// diff pane gives `wrap` only to a diff of at most `WRAP_MAX_ROWS` rows.
 
 import type { FileDiff } from '@neohar/transport';
 import { Fragment, memo, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -14,12 +18,14 @@ const ROW = 18;
 const EXTRA = 40;
 
 /** One row of the diff. A row that stays on screen while the box scrolls does not draw again. */
-const VirtualRow = memo(function VirtualRow(props: { row: DiffRow }) {
+const VirtualRow = memo(function VirtualRow(props: { row: DiffRow; className: string }) {
   const row = props.row;
-  if (row.kind === 'hunk') return <div className="diff-hunk-header git-vrow">{row.header}</div>;
+  if (row.kind === 'hunk') {
+    return <div className={`diff-hunk-header ${props.className}`}>{row.header}</div>;
+  }
   const line = row.line;
   return (
-    <div className={`diff-line git-vrow diff-${line.kind}`}>
+    <div className={`diff-line ${props.className} diff-${line.kind}`}>
       <span className="diff-num" aria-hidden="true">
         {line.old ?? ''}
       </span>
@@ -44,21 +50,39 @@ const VirtualRow = memo(function VirtualRow(props: { row: DiffRow }) {
   );
 });
 
-export function VirtualDiff(props: { file: FileDiff; label: string }) {
+export function VirtualDiff(props: { file: FileDiff; label: string; wrap: boolean }) {
   const box = useRef<HTMLDivElement>(null);
   const rows = useMemo(() => diffRows(props.file), [props.file]);
   const [top, setTop] = useState(0);
   const [height, setHeight] = useState(0);
   const range = visibleRows(rows.length, top, height, ROW, EXTRA);
 
+  // The box of one line for each row is new after a wrap, and starts at the top.
+  const wrap = props.wrap;
   useLayoutEffect(() => {
     const element = box.current;
-    if (!element) return;
+    if (wrap || !element) return;
+    setTop(0);
     const observer = new ResizeObserver(() => setHeight(element.clientHeight));
     observer.observe(element);
     setHeight(element.clientHeight);
     return () => observer.disconnect();
-  }, []);
+  }, [wrap]);
+
+  if (props.wrap) {
+    return (
+      <div
+        className="git-diff-body git-wrap diff"
+        role="group"
+        aria-label={props.label}
+        tabIndex={0}
+      >
+        {rows.map((row, at) => (
+          <VirtualRow key={at} row={row} className="git-wrow" />
+        ))}
+      </div>
+    );
+  }
 
   return (
     <div
@@ -73,7 +97,7 @@ export function VirtualDiff(props: { file: FileDiff; label: string }) {
         <div className="git-vrows" style={{ transform: `translateY(${range.start * ROW}px)` }}>
           {rows.slice(range.start, range.end).map((row, at) => (
             // The place of the row in the file: a row keeps its element while the box scrolls.
-            <VirtualRow key={range.start + at} row={row} />
+            <VirtualRow key={range.start + at} row={row} className="git-vrow" />
           ))}
         </div>
       </div>

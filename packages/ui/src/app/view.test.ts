@@ -139,16 +139,34 @@ describe('the widths of the side columns', () => {
 
   it('starts the left column at 28 characters', () => {
     global.localStorage = storage;
-    expect(createViewState().columns.get()).toEqual({ left: 28, drawer: 44 });
+    expect(createViewState().columns.get()).toEqual({
+      left: 28,
+      drawer: 44,
+      gitSide: 44,
+      gitFiles: 34,
+    });
   });
 
   it('keeps a width that the person set for the monitor, under the same key', () => {
     global.localStorage = storage;
     kept.set('neohar.columns', JSON.stringify({ monitor: 46, drawer: 50 }));
     const view = createViewState();
-    expect(view.columns.get()).toEqual({ left: 46, drawer: 50 });
+    expect(view.columns.get()).toEqual({ left: 46, drawer: 50, gitSide: 44, gitFiles: 34 });
     view.setColumn('left', 30);
-    expect(JSON.parse(kept.get('neohar.columns') ?? '{}')).toEqual({ monitor: 30, drawer: 50 });
+    expect(JSON.parse(kept.get('neohar.columns') ?? '{}')).toEqual({
+      monitor: 30,
+      drawer: 50,
+      git_side: 44,
+      git_files: 34,
+    });
+  });
+
+  it('keeps the widths of the Git view in their limits', () => {
+    global.localStorage = storage;
+    kept.set('neohar.columns', JSON.stringify({ git_side: 500, git_files: 3 }));
+    const view = createViewState();
+    expect(view.columns.get().gitSide).toBe(96);
+    expect(view.columns.get().gitFiles).toBe(24);
   });
 });
 

@@ -17,7 +17,7 @@ import {
 } from '../components/ui/command';
 import { Popover, PopoverContent, PopoverTrigger } from '../components/ui/popover';
 import { cn } from '../lib/utils';
-import { matches } from './model';
+import { type AgentTone, matches } from './model';
 
 export interface MenuItem {
   key: string;
@@ -26,6 +26,8 @@ export interface MenuItem {
   detail?: string | undefined;
   /** The agents of the item, on a line of their own. */
   agents?: string | null | undefined;
+  /** The tone of the mark before the agents. No mark without one. */
+  agentTone?: AgentTone | null | undefined;
   current?: boolean | undefined;
   disabled?: boolean | undefined;
 }
@@ -46,6 +48,8 @@ export interface GitMenuProps {
   value: string;
   /** A note after the value, for example the agents or "1↑ 3↓". */
   note?: string | null | undefined;
+  /** "caution" paints the note amber, for commits that a push would send. */
+  noteTone?: 'caution' | undefined;
   groups: MenuGroup[];
   onPick: (key: string) => void;
   /** The actions after the list. `filter` is the text in the field. */
@@ -118,7 +122,12 @@ export function GitMenu(props: GitMenuProps) {
             <span className="flex max-w-full min-w-0 items-baseline gap-[1ch]">
               <span className="min-w-0 truncate font-semibold">{props.value}</span>
               {props.note ? (
-                <span className="flex-none text-(length:--size-small) whitespace-nowrap text-muted-foreground">
+                <span
+                  className={cn(
+                    'flex-none text-(length:--size-small) whitespace-nowrap text-muted-foreground',
+                    props.noteTone === 'caution' && 'font-semibold text-(--caution)',
+                  )}
+                >
                   {props.note}
                 </span>
               ) : null}
@@ -179,7 +188,14 @@ export function GitMenu(props: GitMenuProps) {
                           </span>
                         ) : null}
                         {item.agents ? (
-                          <span className="col-span-full text-(length:--size-small) text-muted-foreground">
+                          <span className="col-span-full flex items-center gap-[0.75ch] text-(length:--size-small) text-muted-foreground">
+                            {item.agentTone ? (
+                              <span
+                                className="git-agent-dot"
+                                data-tone={item.agentTone}
+                                aria-hidden="true"
+                              />
+                            ) : null}
                             {item.agents}
                           </span>
                         ) : null}
