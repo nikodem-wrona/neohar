@@ -15,7 +15,7 @@ either place.
 |---|---|
 | Top row | The command line (it opens the palette), an exclamation mark when the core has warnings (a click shows them), and the attention line: how many agents wait, and the first request |
 | Board | Under the top row: a strip for each agent, with its state, its work, its harness and its cost. A strip is a card: its glyph is green while the agent works, and its border is amber while it waits for you and red after an error. The agents that do not fit are behind **+N**, which is amber when one of them waits. Drag a strip onto another strip to change the order; the order stays after a restart. The board is always shown |
-| Left column | The workspaces and their tabs. **New workspace** is at the bottom. The arrow at the end of **Workspaces** folds it to a rail, and under 1000 px it starts folded |
+| Left column | The workspaces and their tabs. The plus button of a workspace adds a tab to it. **New workspace** is at the bottom. The arrow at the end of **Workspaces** folds it to a rail, and under 1000 px it starts folded |
 | Middle | The tab bar and the panes of the tab, the [Git view](/docs/guides/files-and-changes#the-git-view) or the [Hermes view](/docs/guides/hermes) |
 | Right | The drawer: Inbox, Timeline, Files and Changes. Its arrow folds it to a rail, and under 1280 px it starts folded |
 | Bottom row | Function keys (a click runs the command), the limits of the harnesses, warnings, the machine, and the **Git** and **Hermes** switches |
@@ -35,7 +35,7 @@ strip of each pane, turn on **Show handles** in the settings (`⌘,`, section Ui
 | Task | In the window | Command line |
 |---|---|---|
 | New workspace | **New workspace**, or the palette | `nh workspace create app --root ~/code/app` |
-| New tab | The plus button after the tabs | `nh tab create w3` |
+| New tab | The plus button after the tabs, or the plus button of the workspace in the left column | `nh tab create w3` |
 | Rename | Double-click the name, `F2` on a tab, or right-click a tab and click **Rename** | `nh workspace rename w3 api`, `nh tab rename w3:t2 build` |
 | Split a pane | `⌘D` (right), `⌘⇧D` (down) | `nh pane split w3:p5 right` |
 | Focus a pane | Click it, or `⌘⌥` and an arrow | — |

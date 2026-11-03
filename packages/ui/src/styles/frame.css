@@ -220,7 +220,7 @@
     padding: 0 var(--s2) 0 calc(var(--s2) + 1.5ch);
   }
 
-  /* The tabs of a workspace, the crosses and the button of a new workspace are Buttons of
+  /* The tabs of a workspace, the pluses, the crosses and the button of a new workspace are Buttons of
      shadcn/ui (`shell/Sidebar.tsx`). A cross stays in place, dim until the row has the pointer or
      the focus. */
 

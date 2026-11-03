@@ -1,6 +1,7 @@
 // The left column: the workspaces with their tabs, and no handles. The agents are on the board.
 // A click on a tab shows it in this window, and a pane that is dropped on a tab moves into
-// it. The cross of a workspace or of a tab closes it. A double click on the name of a
+// it. The plus of a workspace opens a new tab in it, and the window shows that tab. The cross of
+// a workspace or of a tab closes it. A double click on the name of a
 // workspace or of a tab, or F2 on a tab, opens a field for a new name. The column folds to
 // a rail, as the drawer does. On a phone, the list of the machines comes after the workspaces.
 //
@@ -36,6 +37,12 @@ export function Sidebar(props: { extra?: () => ReactNode } = {}) {
     }
   };
   const create = () => run('workspace.create', {});
+  const createTab = (workspace: string): void => {
+    transport
+      .call('tab.create', { workspace })
+      .then((created) => select(created.tab))
+      .catch(report);
+  };
   const close = (target: CloseTarget): void => {
     requestClose(transport, target)
       .then((closing) => view.closing.set(closing))
@@ -100,6 +107,7 @@ export function Sidebar(props: { extra?: () => ReactNode } = {}) {
                           y,
                           title: workspace.name,
                           items: [
+                            { label: 'New tab', run: () => createTab(workspace.id) },
                             { label: 'Rename', run: () => rename('workspace', workspace.id) },
                             {
                               label: 'Close',
@@ -119,6 +127,20 @@ export function Sidebar(props: { extra?: () => ReactNode } = {}) {
                     {workspace.name}
                   </span>
                 )}
+                <Tip text="New tab">
+                  <Button
+                    variant="ghost"
+                    className={cn(
+                      CHROME_BUTTON,
+                      'row-new size-4.5 opacity-50 group-hover/row:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100',
+                    )}
+                    data-action="tab-create"
+                    aria-label={`New tab in workspace ${workspace.name}`}
+                    onClick={() => createTab(workspace.id)}
+                  >
+                    <PlusIcon />
+                  </Button>
+                </Tip>
                 <Tip text="Close workspace">
                   <Button
                     variant="ghost"
@@ -254,6 +276,14 @@ export function LeftRail() {
         </Button>
       </Tip>
     </nav>
+  );
+}
+
+function PlusIcon() {
+  return (
+    <svg viewBox="0 0 16 16" width="10" height="10" aria-hidden="true">
+      <path d="M8 3v10M3 8h10" stroke="currentColor" strokeWidth="1.5" />
+    </svg>
   );
 }
 
