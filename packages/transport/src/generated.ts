@@ -3995,6 +3995,7 @@ export interface MethodMap {
   'hermes.set': { params: HermesSet; result: Empty };
   'hermes.retry': { params: HermesChatRef; result: Empty };
   'hermes.close': { params: HermesChatRef; result: Empty };
+  'hermes.delete': { params: HermesChatRef; result: Empty };
   'hermes.unqueue': { params: HermesUnqueue; result: Empty };
   'hermes.copy': { params: HermesCopy; result: CopyResult };
   'events.subscribe': { params: EventsSubscribe; result: EventsSubscribed };
@@ -4160,6 +4161,7 @@ export type UiMethod =
   | 'hermes.set'
   | 'hermes.retry'
   | 'hermes.close'
+  | 'hermes.delete'
   | 'hermes.unqueue'
   | 'hermes.copy'
   | 'projection.subscribe'
@@ -4283,6 +4285,7 @@ export type CliMethod =
   | 'hermes.set'
   | 'hermes.retry'
   | 'hermes.close'
+  | 'hermes.delete'
   | 'hermes.unqueue'
   | 'events.subscribe'
   | 'events.unsubscribe'
@@ -4439,6 +4442,7 @@ export const METHOD_SCOPES: { readonly [M in Method]: readonly Scope[] } = {
   'hermes.set': ['ui', 'cli', 'phone'],
   'hermes.retry': ['ui', 'cli', 'phone'],
   'hermes.close': ['ui', 'cli', 'phone'],
+  'hermes.delete': ['ui', 'cli', 'phone'],
   'hermes.unqueue': ['ui', 'cli', 'phone'],
   'hermes.copy': ['ui', 'phone'],
   'events.subscribe': ['cli'],

@@ -78,6 +78,8 @@ pub(crate) enum Request {
     },
     Retry(ChatId),
     Close(ChatId),
+    /// Closes the chat, and gives its session id (or null) for `hermes sessions delete`.
+    Delete(ChatId),
     Unqueue {
         chat: ChatId,
         id: String,
@@ -336,6 +338,11 @@ impl Worker {
                 Ok(json!({}))
             }
             Request::Close(chat) => self.close(chat).await,
+            Request::Delete(chat) => {
+                let session = self.chat(chat)?.session.clone();
+                self.close(chat).await?;
+                Ok(json!(session))
+            }
             Request::Unqueue { chat, id } => {
                 let chat = self.chat_mut(chat)?;
                 let at = chat

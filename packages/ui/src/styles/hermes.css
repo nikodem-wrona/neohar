@@ -73,7 +73,8 @@
     border-radius: var(--r-sm);
   }
 
-  .hm-row:hover {
+  .hm-row:hover,
+  .hm-row.menu-open {
     background: var(--bg-hover);
   }
 

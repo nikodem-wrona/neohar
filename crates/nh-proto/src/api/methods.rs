@@ -502,6 +502,7 @@ methods! {
     HermesSet "hermes.set" BOTH (HermesSet) -> Empty;
     HermesRetry "hermes.retry" BOTH (HermesChatRef) -> Empty;
     HermesClose "hermes.close" BOTH (HermesChatRef) -> Empty;
+    HermesDelete "hermes.delete" BOTH (HermesChatRef) -> Empty;
     HermesUnqueue "hermes.unqueue" BOTH (HermesUnqueue) -> Empty;
     HermesCopy "hermes.copy" UI (HermesCopy) -> CopyResult;
 
@@ -728,7 +729,7 @@ mod tests {
                 "hermes",
                 &[
                     "check", "start", "prompt", "cancel", "answer", "set", "retry", "close",
-                    "unqueue", "copy",
+                    "delete", "unqueue", "copy",
                 ],
             ),
             ("events", &["subscribe", "unsubscribe"]),

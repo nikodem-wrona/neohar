@@ -24,6 +24,7 @@ Do not edit it by hand. Change the source and run `bun run gen` in `website/`.
 | [`hermes.set`](#hermes-set) | `ui` `cli` `phone` | [`HermesSet`](/docs/reference/api/types#hermesset) | [`Empty`](/docs/reference/api/types#empty) |
 | [`hermes.retry`](#hermes-retry) | `ui` `cli` `phone` | [`HermesChatRef`](/docs/reference/api/types#hermeschatref) | [`Empty`](/docs/reference/api/types#empty) |
 | [`hermes.close`](#hermes-close) | `ui` `cli` `phone` | [`HermesChatRef`](/docs/reference/api/types#hermeschatref) | [`Empty`](/docs/reference/api/types#empty) |
+| [`hermes.delete`](#hermes-delete) | `ui` `cli` `phone` | [`HermesChatRef`](/docs/reference/api/types#hermeschatref) | [`Empty`](/docs/reference/api/types#empty) |
 | [`hermes.unqueue`](#hermes-unqueue) | `ui` `cli` `phone` | [`HermesUnqueue`](/docs/reference/api/types#hermesunqueue) | [`Empty`](/docs/reference/api/types#empty) |
 | [`hermes.copy`](#hermes-copy) | `ui` `phone` | [`HermesCopy`](/docs/reference/api/types#hermescopy) | [`CopyResult`](/docs/reference/api/types#copyresult) |
 
@@ -189,6 +190,26 @@ An object with no fields: `{}`.
 **Scopes:** `ui` `cli` `phone` — the UI, over the `rpc` command of the Tauri host or the WebSocket; the CLI and any other client on the API socket; a paired phone, over the listener of the phone.
 
 **Command line:** [`nh hermes close`](/docs/reference/cli/commands/hermes#hermes-close)
+
+### Params
+
+[`HermesChatRef`](/docs/reference/api/types#hermeschatref)
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `chat` | [`ChatId`](/docs/reference/api/types#chatid) | yes |  |
+
+### Result
+
+[`Empty`](/docs/reference/api/types#empty)
+
+An object with no fields: `{}`.
+
+## `hermes.delete` {#hermes-delete}
+
+**Scopes:** `ui` `cli` `phone` — the UI, over the `rpc` command of the Tauri host or the WebSocket; the CLI and any other client on the API socket; a paired phone, over the listener of the phone.
+
+**Command line:** [`nh hermes delete`](/docs/reference/cli/commands/hermes#hermes-delete)
 
 ### Params
 

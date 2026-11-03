@@ -101,7 +101,7 @@ impl Hermes {
     pub(crate) async fn check(&self) -> HermesStatus {
         let config = self.config.config();
         let hermes = &config.hermes;
-        let version = run_program(&hermes.command, &hermes.args, "--version", &self.env).await;
+        let version = run_program(&hermes.command, &hermes.args, &["--version"], &self.env).await;
         let Ok(version) = version else {
             return HermesStatus {
                 found: false,
@@ -114,7 +114,7 @@ impl Hermes {
                 )),
             };
         };
-        let check = run_program(&hermes.command, &hermes.args, "--check", &self.env).await;
+        let check = run_program(&hermes.command, &hermes.args, &["--check"], &self.env).await;
         let home = hermes_home(&self.env);
         let approvals_mode = tokio::task::spawn_blocking(move || {
             std::fs::read_to_string(home.join("config.yaml"))
@@ -143,19 +143,38 @@ impl Hermes {
             message,
         }
     }
+
+    /// `hermes.delete` after the chat closed: runs `hermes sessions delete --yes <session>`.
+    /// `hermes.args` are the arguments of ACP, so this run does not use them.
+    async fn delete_session(&self, session: &str) -> Result<(), RpcError> {
+        let program = self.config.config().hermes.command.clone();
+        run_program(
+            &program,
+            &[],
+            &["sessions", "delete", "--yes", session],
+            &self.env,
+        )
+        .await
+        .map(|_| ())
+        .map_err(|error| {
+            RpcError::internal(format!(
+                "neohar closed the chat, but `{program} sessions delete` failed: {error}"
+            ))
+        })
+    }
 }
 
-/// Runs the program with one more argument, and gives the first line of its output.
+/// Runs the program with more arguments, and gives the first line of its output.
 async fn run_program(
     program: &str,
     args: &[String],
-    extra: &str,
+    extra: &[&str],
     env: &[(String, String)],
 ) -> Result<String, String> {
     let mut command = tokio::process::Command::new(program);
     command
         .args(args)
-        .arg(extra)
+        .args(extra)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -234,6 +253,7 @@ pub(crate) fn handles(method: &str) -> bool {
                 | Method::HermesSet
                 | Method::HermesRetry
                 | Method::HermesClose
+                | Method::HermesDelete
                 | Method::HermesUnqueue
                 | Method::HermesCopy
         )
@@ -282,6 +302,14 @@ pub(crate) async fn run(inner: &Arc<Inner>, call: Call, origin: Origin) -> Resul
         }
         Call::HermesRetry(p) => hermes.request(Request::Retry(p.chat)).await,
         Call::HermesClose(p) => hermes.request(Request::Close(p.chat)).await,
+        Call::HermesDelete(p) => {
+            // The chat closes first: no turn writes to the session while Hermes deletes it.
+            let session = hermes.request(Request::Delete(p.chat)).await?;
+            if let Some(session) = session.as_str() {
+                hermes.delete_session(session).await?;
+            }
+            Ok(serde_json::json!({}))
+        }
         Call::HermesUnqueue(p) => {
             hermes
                 .request(Request::Unqueue {

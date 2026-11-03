@@ -32,7 +32,9 @@ run. The phone app has no Hermes view.
 - The left column lists the open chats by folder. A chat that is not idle shows its state in the
   codes of the board: **WORK** (green), **WAIT** (amber, an approval waits), **ERR** (red,
   disconnected) or **INIT** (starting). The × button of a row closes the chat. The session stays
-  in Hermes.
+  in Hermes. Right-click a row for its menu: **Close chat** does the same as the × button.
+  **Delete chat…** asks first, then closes the chat and deletes its session in Hermes
+  (`hermes sessions delete`). You cannot open a deleted session again.
 - Enter sends the prompt. Shift+Enter makes a new line. A prompt during a turn waits above the
   field, under **Next**, until the turn ends. The pencil button puts it back in the field, and the
   × button removes it.

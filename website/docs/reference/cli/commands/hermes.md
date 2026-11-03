@@ -26,6 +26,7 @@ Commands:
   set      Change the model or the mode of a chat
   retry    Start hermes acp again for a chat that is disconnected
   close    Close a chat; the session stays in Hermes
+  delete   Close a chat and delete its session in Hermes
   unqueue  Take back a prompt that waits for the end of the turn
 
 Options:
@@ -214,6 +215,29 @@ Close a chat; the session stays in Hermes
 Close a chat; the session stays in Hermes
 
 Usage: nh hermes close [OPTIONS] <CHAT>
+
+Arguments:
+  <CHAT>  The ULID of a hermes chat, as 26 characters.
+
+Options:
+      --session <NAME>     The session to talk to. The default is $NEOHAR_SESSION, or `default`
+      --socket <PATH>      The API socket to use. It wins over --session and $NEOHAR_SOCKET
+      --machine <LABEL>    Run the command on this machine of config.toml, over ssh. A handle such as studio/w3:p5 does the same
+      --json               Print JSON. This is the default when stdout is not a terminal
+      --timeout <SECONDS>  How long to wait for the core to answer, in seconds [default: 30]
+  -h, --help               Print help
+```
+
+## `nh hermes delete` {#hermes-delete}
+
+Close a chat and delete its session in Hermes
+
+**API method:** [`hermes.delete`](/docs/reference/api/methods/hermes#hermes-delete)
+
+```text
+Close a chat and delete its session in Hermes
+
+Usage: nh hermes delete [OPTIONS] <CHAT>
 
 Arguments:
   <CHAT>  The ULID of a hermes chat, as 26 characters.

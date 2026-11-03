@@ -13780,6 +13780,20 @@ expression: document()
       ]
     },
     {
+      "name": "hermes.delete",
+      "params": {
+        "$ref": "#/$defs/HermesChatRef"
+      },
+      "result": {
+        "$ref": "#/$defs/Empty"
+      },
+      "scopes": [
+        "ui",
+        "cli",
+        "phone"
+      ]
+    },
+    {
       "name": "hermes.unqueue",
       "params": {
         "$ref": "#/$defs/HermesUnqueue"

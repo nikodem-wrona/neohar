@@ -4,7 +4,7 @@
 //! opens session `s1`, answers a prompt with "pong", asks for an approval when the prompt says
 //! "edit", ends when the prompt says "crash", runs a tool for two seconds when the prompt says
 //! "slow", and sends the history again on `session/resume`. It keeps each line that it reads in
-//! `$HOME/hermes-in`.
+//! `$HOME/hermes-in`, and the arguments of `hermes sessions delete` in `$HOME/hermes-deleted`.
 
 mod core_support;
 
@@ -17,6 +17,7 @@ const FAKE_HERMES: &str = r#"#!/bin/bash
 case "$1 $2" in
   "acp --version") echo "0.22.5"; exit 0 ;;
   "acp --check") echo "Hermes ACP check OK"; exit 0 ;;
+  "sessions delete") shift 2; echo "$*" >> "$HOME/hermes-deleted"; exit 0 ;;
 esac
 log="$HOME/hermes-in"
 send() { printf '%s\n' "$1"; }
@@ -322,6 +323,32 @@ async fn a_chat_sends_prompts_answers_an_approval_and_comes_back_after_a_restart
     chats
         .until("no chat", |chats| chats.items.is_empty().then_some(()))
         .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_delete_closes_the_chat_and_deletes_its_session_in_hermes() {
+    let (core, folder) = setup();
+    let started = core
+        .call("hermes.start", json!({"cwd": folder, "prompt": "hello"}))
+        .await;
+    let chat = started["chat"].as_str().expect("a chat id").to_owned();
+    let mut chats = Follower::new(&core, "hermes_chats").await;
+    chats
+        .until("an idle chat with a session", |chats| {
+            chats
+                .items
+                .get(&chat)
+                .is_some_and(|row| row["state"] == "idle" && row["session"] == "s1")
+                .then_some(())
+        })
+        .await;
+    core.call("hermes.delete", json!({"chat": chat})).await;
+    chats
+        .until("no chat", |chats| chats.items.is_empty().then_some(()))
+        .await;
+    let deleted = std::fs::read_to_string(core.dir.join("home").join("hermes-deleted"))
+        .expect("hermes sessions delete ran");
+    assert_eq!(deleted.trim(), "--yes s1");
 }
 
 #[tokio::test(flavor = "multi_thread")]

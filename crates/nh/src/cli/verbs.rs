@@ -608,6 +608,13 @@ pub const VERBS: &[Verb] = &[
     ),
     verb(
         "hermes",
+        "delete",
+        "hermes.delete",
+        "Close a chat and delete its session in Hermes",
+        &["chat"],
+    ),
+    verb(
+        "hermes",
         "unqueue",
         "hermes.unqueue",
         "Take back a prompt that waits for the end of the turn",

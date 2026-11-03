@@ -792,6 +792,13 @@
   {
     "path": [
       "hermes",
+      "delete"
+    ],
+    "about": "Close a chat and delete its session in Hermes"
+  },
+  {
+    "path": [
+      "hermes",
       "unqueue"
     ],
     "about": "Take back a prompt that waits for the end of the turn"

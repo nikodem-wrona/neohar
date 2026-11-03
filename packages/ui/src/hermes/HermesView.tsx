@@ -5,7 +5,7 @@
 // The core runs `hermes acp` and owns everything: `hermes_chats` has the chats with their state,
 // and `hermes_chat:<chat>` the items of one chat as sanitized HTML, in their order. The view sends
 // `hermes.*` calls and draws what comes back. Hermes keeps running a turn when the window or the
-// app closes.
+// app closes. A right click on a chat opens its menu: close it, or delete it with its session.
 
 import type { HermesChatValue, HermesStatus } from '@neohar/transport';
 import { FolderOpen, SquarePen, X } from 'lucide-react';
@@ -13,6 +13,13 @@ import { useEffect, useRef, useState } from 'react';
 import { useApp } from '../app/context';
 import { useLayer } from '../app/layer';
 import { Button } from '../components/ui/button';
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuSeparator,
+  ContextMenuTrigger,
+} from '../components/ui/context-menu';
 import { ScrollArea } from '../components/ui/scroll-area';
 import {
   Select,
@@ -29,6 +36,7 @@ import { useProjectionStore } from '../stores';
 import { ChatPane } from './ChatPane';
 import { useAttachments } from './attach';
 import { Composer } from './Composer';
+import { DeleteConfirm } from './DeleteConfirm';
 import { message } from './Items';
 import { folderChoices, listRows, stateOf } from './model';
 
@@ -43,6 +51,8 @@ export function HermesView() {
   const [checkError, setCheckError] = useState<string | null>(null);
   // The chat that the field of a new chat started, until `hermes_chats` has it.
   const [started, setStarted] = useState<string | null>(null);
+  // The chat that the question before a delete asks about.
+  const [deleting, setDeleting] = useState<HermesChatValue | null>(null);
   const root = useRef<HTMLElement>(null);
   const found = chats.find((chat) => chat.id === selected);
   const shown =
@@ -93,7 +103,9 @@ export function HermesView() {
               </Button>
             </Tip>
           </div>
-          <ScrollArea className="min-h-0 flex-1">
+          {/* Radix wraps the list in a `display: table` div that grows to the longest title:
+              make it a block, so a long title ends in an ellipsis in the column. */}
+          <ScrollArea className="min-h-0 flex-1 [&>[data-slot=scroll-area-viewport]>div]:block!">
             <ul className="hm-list">
               {listRows(chats).map((row) =>
                 row.kind === 'folder' ? (
@@ -106,6 +118,7 @@ export function HermesView() {
                     chat={row.chat}
                     selected={row.chat.id === shown?.id}
                     onSelect={() => setSelected(row.chat.id)}
+                    onDelete={() => setDeleting(row.chat)}
                   />
                 ),
               )}
@@ -124,15 +137,26 @@ export function HermesView() {
           />
         )}
       </div>
+      {deleting ? <DeleteConfirm chat={deleting} onDone={() => setDeleting(null)} /> : null}
     </section>
   );
 }
 
-function ChatRow(props: { chat: HermesChatValue; selected: boolean; onSelect: () => void }) {
-  const { transport, report } = useApp();
+function ChatRow(props: {
+  chat: HermesChatValue;
+  selected: boolean;
+  onSelect: () => void;
+  onDelete: () => void;
+}) {
+  const { transport, report, form } = useApp();
   const state = stateOf(props.chat);
-  return (
-    <li className={cn('hm-row', props.selected && 'selected')}>
+  const [menuOpen, setMenuOpen] = useState(false);
+  useLayer(menuOpen);
+  const close = (): void => {
+    transport.call('hermes.close', { chat: props.chat.id }).catch(report);
+  };
+  const row = (
+    <li className={cn('hm-row', props.selected && 'selected', menuOpen && 'menu-open')}>
       <button
         type="button"
         className="hm-row-main"
@@ -158,14 +182,25 @@ function ChatRow(props: { chat: HermesChatValue; selected: boolean; onSelect: ()
           size="icon-xs"
           className="hm-row-close"
           aria-label={`Close ${props.chat.title}`}
-          onClick={() => {
-            transport.call('hermes.close', { chat: props.chat.id }).catch(report);
-          }}
+          onClick={close}
         >
           <X />
         </Button>
       </Tip>
     </li>
+  );
+  if (form === 'phone') return row;
+  return (
+    <ContextMenu onOpenChange={setMenuOpen}>
+      <ContextMenuTrigger asChild>{row}</ContextMenuTrigger>
+      <ContextMenuContent aria-label={`Actions of ${props.chat.title}`} className="w-[220px]">
+        <ContextMenuItem onSelect={close}>Close chat</ContextMenuItem>
+        <ContextMenuSeparator />
+        <ContextMenuItem variant="destructive" onSelect={props.onDelete}>
+          Delete chat…
+        </ContextMenuItem>
+      </ContextMenuContent>
+    </ContextMenu>
   );
 }
 

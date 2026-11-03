@@ -2178,7 +2178,7 @@ The payload of `hermes.chat_started` and `hermes.chat_closed`.
 |---|---|---|---|
 | `chat` | [`ChatId`](/docs/reference/api/types#chatid) | yes |  |
 
-**Rust:** [`crates/nh-proto/src/api/calls/hermes.rs`](https://github.com/nikodem-wrona/neohar/blob/main/crates/nh-proto/src/api/calls/hermes.rs#L54) · **Used by:** [`hermes.cancel`](/docs/reference/api/methods/hermes#hermes-cancel), [`hermes.retry`](/docs/reference/api/methods/hermes#hermes-retry), [`hermes.close`](/docs/reference/api/methods/hermes#hermes-close)
+**Rust:** [`crates/nh-proto/src/api/calls/hermes.rs`](https://github.com/nikodem-wrona/neohar/blob/main/crates/nh-proto/src/api/calls/hermes.rs#L54) · **Used by:** [`hermes.cancel`](/docs/reference/api/methods/hermes#hermes-cancel), [`hermes.retry`](/docs/reference/api/methods/hermes#hermes-retry), [`hermes.close`](/docs/reference/api/methods/hermes#hermes-close), [`hermes.delete`](/docs/reference/api/methods/hermes#hermes-delete)
 
 ### `HermesChatState` {#hermeschatstate}
 
