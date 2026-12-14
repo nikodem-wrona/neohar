@@ -32,7 +32,7 @@ flowchart LR
 
 **Server (`nh server`, on `pi`, [D02](../../../decisions/D02-server-host.md)).** Axum on the tailnet address only. It owns the registry of nodes and their Agent Cards, the replica of every task, the outbox for offline nodes, the delivery record of each answer, the app tokens and the APNs device tokens ([D09](../../../decisions/D09-sync-and-recovery.md) rule 1). It is an A2A client of every node and the push-notification target of every task ([D08](../../../decisions/D08-a2a.md)). It serves the apps through the app API (below). It never runs an agent.
 
-**Node (`nh node`, on every device).** An A2A server on the device's tailnet address. It publishes an Agent Card (device, harnesses that are installed and signed in, with versions, allowed folders, permission profiles). It owns its tasks: it stores them in a local SQLite log, runs them through the runner, and pushes every event to the server. It gives each agent an MCP server with `ask_question`, `report_progress`, `send_message`, `delegate_task`, `list_nodes` ([D05](../../../decisions/D05-runner-abstraction.md)). Before any text leaves the device, the node redacts secrets.
+**Node (`nh node`, on every device).** An A2A server on the device's tailnet address. It publishes an Agent Card that says what the node is and what it can do (see [Node cards and discovery](#node-cards-and-discovery)). It owns its tasks: it stores them in a local SQLite log, runs them through the runner, and pushes every event to the server. It gives each agent an MCP server with `ask_question`, `report_progress`, `send_message`, `delegate_task`, `find_nodes`, `get_node_card`, `ask_node` ([D05](../../../decisions/D05-runner-abstraction.md)). Before any text leaves the device, the node redacts secrets.
 
 **Runner (inside the node).** One Rust trait, three adapters that run the CLIs as child processes ([D05](../../../decisions/D05-runner-abstraction.md), facts in [agent-clis.md](../../../_shared/agent-clis.md)):
 - `claude`: `claude -p --output-format stream-json --resume <id> --mcp-config <node tools> --permission-mode <from profile>`.
@@ -43,6 +43,35 @@ The adapter maps the CLI's JSON events to `progress`, `question` (from the `ask_
 **Apps (SwiftUI, [D10](../../../decisions/D10-native-apps.md)).** One Swift package for macOS and iOS. A Rust crate `nh-client` (exposed with UniFFI) holds the app API types and the connection, so the protocol has one home. The apps talk only to the server, never to a node. Screens: nodes (online, busy, harnesses), tasks (by node and by state), a task (progress, questions, result, children), new task, answer.
 
 **App API.** Not A2A: the apps need lists, subscriptions and the replica, which A2A does not have. JSON-RPC over one WebSocket to the server, with `subscribe` for live changes. Creating a task in an app becomes an A2A `SendMessage` from the server to the node.
+
+## Node cards and discovery
+
+Each node describes itself in an A2A Agent Card, so agents on other nodes can pick where to delegate and whom to ask.
+
+**What a card holds.**
+
+| Part | A2A field | Source | Example |
+|---|---|---|---|
+| name and description | `name`, `description` | Nikodem, by hand | "win: Windows PC with an RTX GPU. Unity and game builds, Windows-only tools." |
+| skills: the kinds of tasks the node is good at | `skills[]`: `id`, `name`, `description`, `tags`, `examples` | Nikodem, by hand | `unity-build`: "Build and test the Unity projects", tags `unity, gpu, windows` |
+| projects: the folders a task may run in, each with a line of what it is | extension `neohar/projects` | Nikodem, by hand (also the allowlist) | `C:\dev\game`: "the Unity game" |
+| harnesses | extension `neohar/harnesses` | detected | `claude 2.x signed in`, `codex`, `agy` |
+| tools on the device | extension `neohar/tools` | detected from a probe list (`git`, `docker`, `node`, `bun`, `cargo`, `python`, `xcodebuild`, `unity`, `gh`, ...) plus extra names Nikodem adds | `docker 27.1`, `xcodebuild 17` |
+| hardware and OS | extension `neohar/device` | detected | `windows x64, 32 GB, RTX 4080` |
+| permission profiles | extension `neohar/profiles` | Nikodem, by hand | `read-only`, `edit-in-folder`, `full` |
+| live status | not in the card: from the server's registry | the server | online, busy with 2 tasks |
+
+The public card holds name, description, skills and harnesses. Project paths and tool details are in the extended card (`GetExtendedAgentCard`), which needs the bearer token ([D07](../../../decisions/D07-auth.md)).
+
+**Who edits it.** Both, with one writer per part. Nikodem writes `node.toml` on each device: description, skills, projects, profiles, extra tools. The node detects harnesses, tools and hardware at start, when `node.toml` changes, and every hour, then merges both into the card. A hand-written line always wins over a detected one. The node owns its card (the single-writer rule of [D09](../../../decisions/D09-sync-and-recovery.md)); later an app can edit `node.toml` by sending the change to the node, never by writing the card on the server.
+
+**How it spreads.** Each new card version gets a hash and goes to the server with a push. The server keeps the latest card of every node in its registry, with the live status, and sends changes to the apps. An offline node's last card stays in the registry, marked offline.
+
+**How an agent uses it.** Through the node's MCP tools, which ask the server's registry (and fall back to a local copy when the server is down):
+- `find_nodes(need)`: the cards of all nodes, short form, with online status. The cards are small, so the agent reads them all and chooses; no ranking in code. An optional `tags` filter narrows the list.
+- `get_node_card(node)`: one full card, with projects and tools.
+- `delegate_task(node, prompt, project?)`: give the node work ([Flows](#flows)).
+- `ask_node(node, question)`: a short, read-only task on that node that answers a question about what the node knows or has ("Which Unity version is the game on?"). It runs with the `read-only` profile and returns the answer as its result.
 
 ## Crate layout (replaces the old tree, [D06](../../../decisions/D06-repo-strategy.md))
 
@@ -74,7 +103,7 @@ The adapter maps the CLI's JSON events to `progress`, `question` (from the `ask_
 
 | Table | Holds |
 |---|---|
-| `nodes` | node id, A2A URL, Agent Card, token, `last_seq`, last seen, online |
+| `nodes` | node id, A2A URL, latest Agent Card and its hash, token, `last_seq`, last seen, online, running tasks |
 | `tasks` | the replica: the latest state of every task on every node |
 | `events` | the replica log, for the apps' history views |
 | `outbox` | `message_id`, target node, A2A request, attempts, next try, state |
@@ -134,4 +163,5 @@ Everything else is deleted in slice 1.
 - The exact URIs and payloads of the two A2A extensions (event cursor, question).
 - Whether the app API reuses JSON-RPC envelopes from `nh-a2a`.
 - The MCP transport between the node and each agent (stdio subprocess or local HTTP).
+- The URIs and schemas of the card extensions (`neohar/projects`, `neohar/harnesses`, `neohar/tools`, `neohar/device`, `neohar/profiles`) and the format of `node.toml`.
 - How `agy` loads MCP servers, and whether `agy` runs natively on Windows and Linux arm64 ([agent-clis.md](../../../_shared/agent-clis.md)).

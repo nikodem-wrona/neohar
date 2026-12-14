@@ -9,6 +9,7 @@
 | agent | one Claude Code, Codex or Gemini session that works on a task |
 | harness | the CLI behind an agent: `claude`, `codex` or `agy` (Gemini) |
 | runner | the node's one interface over the harnesses ([D05](../decisions/D05-runner-abstraction.md)) |
+| card | a node's A2A Agent Card: its description, skills and projects (by Nikodem) and harnesses, tools and hardware (detected) |
 | task | an A2A task on one node: prompt, folder, harness, state, progress, result |
 | progress | a short status update from a running task; not a stream of tokens |
 | question | a task's request for a person's answer; the task waits until it gets one |

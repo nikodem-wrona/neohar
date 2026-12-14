@@ -38,4 +38,4 @@ The recommendation, as proposed. Nikodem, 2026-12-14.
 Added the same day: Gemini is a third harness, on Nikodem's Google subscription. Its adapter runs the Antigravity CLI (`agy -p --output-format stream-json`, resume with `--conversation <id>`), because Google moved Google AI Pro and Ultra access from Gemini CLI to Antigravity CLI. Facts and open points: [agent-clis.md](../_shared/agent-clis.md). If `agy` cannot load the node's MCP tools, its adapter asks questions through `--json-schema` instead: the agent ends each turn with `{status: done | question, text}`.
 
 ## Consequences
-The node gives each agent an MCP server with `ask_question`, `report_progress`, `send_message`, `delegate_task`, `list_nodes`. The node stores the harness session id of each task.
+The node gives each agent an MCP server with `ask_question`, `report_progress`, `send_message`, `delegate_task`, `find_nodes`, `get_node_card`, `ask_node` (the cards they read: stage 02 architecture, "Node cards and discovery"). The node stores the harness session id of each task.
