@@ -5,6 +5,7 @@
 ## Skills of Claude Code
 
 - `/install-app` (optional, macOS only) builds `neohar.app` from the working tree, installs it in `~/Applications` (the panes continue to run during the update) and installs the hooks of Claude Code and Codex again. It never stops or replaces an `nh daemon`.
+- `/icm-architect` (third party, MIT, from [RinDig/icm-architect](https://github.com/RinDig/icm-architect) at commit `8bc2f56`) designs an ICM workspace, where the folder structure is the agent architecture, or restructures a folder into one. Its `scripts/` are optional Python 3. The page that `viz.py` writes loads Cytoscape and marked from cdn.jsdelivr.net.
 
 ## Agents of Claude Code
 
