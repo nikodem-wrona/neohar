@@ -37,7 +37,7 @@ flowchart LR
 **Runner (inside the node).** One Rust trait, two adapters that run the CLIs as child processes ([D05](../../../decisions/D05-runner-abstraction.md), facts in [agent-clis.md](../../../_shared/agent-clis.md)):
 - `claude`: `claude -p --output-format stream-json --resume <id> --mcp-config <node tools> --permission-mode <from profile>`.
 - `codex`: `codex exec --json` / `codex exec resume <id>` with `--sandbox <from profile>` and the node's MCP tools in its config.
-The adapter maps the CLI's JSON events to `progress`, `question` (from the `ask_question` tool), `done` (final message, cost, changed files) and `failed`.
+The adapter maps the CLI's JSON events to `progress`, `question` (from the `ask_question` tool), `done` (final message, changed files, usage) and `failed`.
 
 **Apps (SwiftUI, [D10](../../../decisions/D10-native-apps.md)).** One Swift package for macOS and iOS. A Rust crate `nh-client` (exposed with UniFFI) holds the app API types and the connection, so the protocol has one home. The apps talk only to the server, never to a node. Screens: nodes (online, busy, harnesses), tasks (by node and by state), a task (progress, questions, result, children), new task, answer.
 
@@ -63,7 +63,7 @@ The adapter maps the CLI's JSON events to `progress`, `question` (from the `ask_
 
 | Table | Holds |
 |---|---|
-| `tasks` | `task_id`, `context_id`, A2A state, harness, folder, permission profile, harness `session_id`, `parent_task_id`, `origin` (app, node, server), depth, budget, timestamps |
+| `tasks` | `task_id`, `context_id`, A2A state, harness, folder, permission profile, harness `session_id`, `parent_task_id`, `origin` (app, node, server), depth, timestamps |
 | `events` | `seq` (per node, no gaps), `task_id`, A2A status or artifact event, `pushed` flag |
 | `questions` | `question_id`, `task_id`, text, options, answer, answered at |
 | `seen_messages` | `message_id` of every incoming `SendMessage`, for dedup |
@@ -84,7 +84,7 @@ Only the server's own tables need a backup (nightly copy of the SQLite file to `
 
 ## Flows
 
-**A task.** (1) Nikodem picks `win` and a folder in the iPhone app and writes the prompt. (2) The server writes an outbox row and sends A2A `SendMessage` to `win` with a new `message_id` and itself as push target. (3) `win` checks the folder against its allowlist, writes the task as `SUBMITTED`, answers with the task, starts the runner, sets `WORKING`. (4) Each progress event goes to the log and to the server as a push with its `seq`; the server updates the replica and the apps' subscriptions. (5) At the end the node writes the result as an artifact (summary, changed files, cost) and sets `COMPLETED`; the server sends an APNs notification.
+**A task.** (1) Nikodem picks `win` and a folder in the iPhone app and writes the prompt. (2) The server writes an outbox row and sends A2A `SendMessage` to `win` with a new `message_id` and itself as push target. (3) `win` checks the folder against its allowlist, writes the task as `SUBMITTED`, answers with the task, starts the runner, sets `WORKING`. (4) Each progress event goes to the log and to the server as a push with its `seq`; the server updates the replica and the apps' subscriptions. (5) At the end the node writes the result as an artifact (summary, changed files) and sets `COMPLETED`; the server sends an APNs notification.
 
 **A question** ([D05](../../../decisions/D05-runner-abstraction.md)). The agent calls `ask_question`; the node sets `INPUT_REQUIRED` and the agent ends its turn. The push reaches the server, which notifies both apps. Nikodem answers in either app; the server records the answer as `queued` and sends `SendMessage(task_id, answer)`; the node resumes the harness session and sets `WORKING`; the server marks the answer `delivered`. An answer from the second app for the same question gets "already answered".
 
@@ -104,9 +104,10 @@ The rules are [D09](../../../decisions/D09-sync-and-recovery.md). In short: the 
 | Node restart or crash | running harness processes die | on start the node reads its log: `WORKING` tasks resume their session with "continue", or go to `FAILED` with the reason; `INPUT_REQUIRED` stays |
 | Server down or Pi lost | apps cannot connect; nodes keep working and keep events with `pushed = false` | on start the server pulls from every node after its `last_seq`; a new Pi restores the server tables from backup and rebuilds the replica |
 | Push lost | the server's replica misses an event | the next event shows a gap in `seq`, the server pulls the missing range |
-| Harness crash or rate limit | the adapter sees a non-zero exit or an error event | the task goes to `FAILED` with the error; a "retry" in the app sends a new message that resumes the session |
+| Harness crash | the adapter sees a non-zero exit or an error event | the task goes to `FAILED` with the error; a "retry" in the app sends a new message that resumes the session |
+| Subscription usage limit | the harness reports a rate or usage limit | the task stays `WORKING` with the status "limited until <time>"; the node resumes the session after that time, or tries the other harness only if the task allows it |
 | Question never answered | the task stays `INPUT_REQUIRED` | no timeout by default; the app shows its age; Nikodem can cancel |
-| Delegation loop or fan-out | tasks multiply | a depth limit (default 2) and a budget in USD per root task, checked by the node before `delegate_task` |
+| Delegation loop | tasks create tasks without end | a depth limit (default 2), checked by the node before `delegate_task`. No spending limit: the harnesses run on subscriptions ([vision.md](../../../_shared/vision.md)) |
 | Two apps answer the same question | two `SendMessage` calls | the first one wins on the node; the second gets "already answered" |
 | Windows paths and processes | other path rules; child processes outlive a kill | the runner uses a Windows job object so `cancel` kills the whole tree; folders are stored as native paths |
 

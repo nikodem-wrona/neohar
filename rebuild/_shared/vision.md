@@ -25,6 +25,7 @@ The values, not the code by default: agents survive when a client quits, questio
 - No terminal streaming and no live control of a Claude Code or Codex session. A task is a unit of work with progress, questions and a result.
 - No multi-user, no teams, no hosted service. One person and the devices of that person.
 - No rule that only the server keeps state: each node owns its tasks, and the server keeps a replica ([D08](../decisions/D08-a2a.md), [D09](../decisions/D09-sync-and-recovery.md)).
+- No API keys and no spending limits: Claude Code and Codex run on Nikodem's subscriptions, signed in on each device. A usage limit pauses a task; it never fails it.
 - No plugin system or external adapter protocol: each agent CLI has its own adapter in the node.
 
 ## Done looks like

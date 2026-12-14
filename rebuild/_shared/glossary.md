@@ -16,4 +16,4 @@
 | replica | the server's copy of every node's tasks, kept current by events with a sequence number ([D09](../decisions/D09-sync-and-recovery.md)) |
 | outbox | messages the server holds for a node that is offline |
 | delegation | a task that an agent creates on another node |
-| result | the end of a task: summary, changed files, cost, success or failure |
+| result | the end of a task: summary, changed files, success or failure |
