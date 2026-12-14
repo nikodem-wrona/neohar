@@ -1,7 +1,7 @@
 ---
 title: D05 the agent runner and how a question waits
 description: the one interface over Claude Code and Codex, and the flow of a question through A2A
-status: proposed
+status: accepted
 ---
 
 # D05 - What is the one abstraction over Claude Code and Codex, and how does an agent wait for an answer?
@@ -33,6 +33,7 @@ Own trait, end and resume. The flow:
 Approvals are not questions. Each task runs with a permission profile (`read-only`, `edit-in-folder`, `full`) that maps to `--permission-mode` / `--sandbox`; an action outside the profile is denied, and the agent may ask a question about it.
 
 ## Decision
+The recommendation, as proposed. Nikodem, 2026-12-14.
 
 ## Consequences
 The node gives each agent an MCP server with `ask_question`, `report_progress`, `send_message`, `delegate_task`, `list_nodes`. The node stores the harness session id of each task.

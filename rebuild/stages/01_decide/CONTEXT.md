@@ -23,4 +23,4 @@ Do NOT load: `_shared/reuse.md` (that is for stage 02), the old code under `crat
 - `check.md` -> `output/`
 
 ## Check
-A script-like act: every file in `decisions/` has `status: accepted` or `superseded`, and `_shared/devices.md` has no `?` left. Write `output/check.md` with `pass` or `fail: <the decisions or fields still open>`.
+A script-like act: every file in `decisions/` has `status: accepted` or `superseded`, and no `?` in `_shared/devices.md` changes a decision. A `?` that only names a model or a version may stay until the slice that touches that device. Write `output/check.md` with `pass` or `fail: <the decisions or fields still open>`.

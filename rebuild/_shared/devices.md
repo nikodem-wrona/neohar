@@ -4,7 +4,7 @@ One home for the list of machines. Fields marked `?` are not confirmed yet: ask 
 
 | Name (slug) | Hardware | OS | Roles | Always on | Notes |
 |---|---|---|---|---|---|
-| `pi` | Raspberry Pi (model ?) | Linux arm64 (distro ?) | node; server candidate ([D02](../decisions/D02-server-host.md)) | yes ? | store the database on an SSD, not the SD card |
+| `pi` | Raspberry Pi (model ?) | Linux arm64 (distro ?) | server and node ([D02](../decisions/D02-server-host.md)) | yes | store the database on an SSD, not the SD card |
 | `mac-1` | MacBook (model ?) | macOS | node; desktop app | no (sleeps) | Nikodem's main machine ? |
 | `mac-2` | MacBook (model ?) | macOS | node | no ? | |
 | `win` | Windows PC | Windows (version ?) | node | ? | native Windows, not WSL ([D03](../decisions/D03-tech-stack.md)) |

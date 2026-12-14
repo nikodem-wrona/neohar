@@ -1,7 +1,7 @@
 ---
 title: D09 state sync and recovery
 description: who owns which state, how the server's replica stays current, and how each part recovers after a crash or sleep
-status: proposed
+status: accepted
 ---
 
 # D09 - How do state sync and recovery work when nodes own their tasks?
@@ -29,6 +29,7 @@ A. The rules:
 8. **Clocks.** Order comes from `seq` per node, never from wall clocks across devices.
 
 ## Decision
+The recommendation, as proposed. Nikodem, 2026-12-14.
 
 ## Consequences
 Stage 03 defines the cursor extension, the push payload with `seq`, and the dedup of `messageId`. Stage 04 puts recovery tests (kill the server, sleep a node, drop a webhook) in the slice that adds the second node.
