@@ -7,7 +7,7 @@ status: accepted
 # D02 - Where does the server run?
 
 ## Question
-The server keeps all state and must be on whenever any node or app works. A MacBook sleeps, so it is a poor host.
+The server keeps the registry, the replica of every task and the outbox, and the apps reach the swarm only through it, so it must be on whenever Nikodem works. A MacBook sleeps, so it is a poor host.
 
 ## Options
 | Option | For | Against |

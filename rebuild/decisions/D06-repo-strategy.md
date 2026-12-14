@@ -1,7 +1,7 @@
 ---
 title: D06 where the new code lives
 description: this repository or a new one, and what happens to the old app
-status: proposed
+status: accepted
 ---
 
 # D06 - Where does the new code live?
@@ -19,6 +19,7 @@ The old app works and is released (v2.1.0). The rebuild shares almost no runtime
 This repository, with the old app frozen at its last tag. Before slice 1 lands, fix or gate the red CI checks so the new code starts on a green main.
 
 ## Decision
+This repository. Nikodem, 2026-12-14: nothing in the old code must be kept, so the rebuild may remove and overwrite everything.
 
 ## Consequences
-Decides where stage 04's slices put their code and whether `AGENTS.md` at the root changes in slice 1.
+Slice 1 deletes the old app and puts the new crates in its place. Before that, copy any code that [reuse.md](../_shared/reuse.md) marks as carry-over into the new crates, because the old paths will be gone. The red CI checks of the old code go away with it; slice 1 sets up a CI that fits the new code.

@@ -20,7 +20,7 @@ An agent must be able to report progress, ask a question, send a message to anot
 Through the server only, with MCP tools that the node provides. A delegated task is an ordinary task with a parent; its result goes back to the parent agent as a message.
 
 ## Decision
-Through the server only. Nikodem, 2026-12-14. Nikodem asked whether this can use the A2A protocol: see [D08](D08-a2a.md).
+Through the server only. Nikodem, 2026-12-14. Revised the same day: Nikodem chose full A2A ([D08](D08-a2a.md)). Agents still never connect to anything themselves: they call MCP tools of their node. A delegation now goes from node to node over A2A, and the server sees it as a push target.
 
 ## Consequences
 Stage 03 defines the tool list and the message shape. A delegation loop needs a depth limit and a budget.

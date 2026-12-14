@@ -12,9 +12,9 @@ Do NOT load: the old code, the other decisions (the architecture already carries
 
 ## Process
 1. If an input is missing or empty, stop and say which.
-2. Write `slices.md`: a numbered list of slices. Slice 1 is the thinnest path that works: the server on `pi`, one node on `mac-1`, one harness, a task from the CLI or a plain web page, progress and the result back.
+2. Write `slices.md`: a numbered list of slices. Slice 1 is the thinnest path that works: delete the old app (D06), the server on `pi`, one node on `mac-1` as an A2A agent, one harness, a task from a CLI, progress and the result back. The native apps and the second node come in later slices; the recovery tests of D09 go in the slice that adds the second node.
 3. For each slice: goal, what it adds (components and messages), which devices it touches, the demo that proves it, and the rough size (S, M, L).
-4. Put the A2A gateway (D08) and anything optional at the end, marked optional.
+4. Put anything optional at the end, marked optional.
 
 ## Outputs
 - `slices.md` -> `output/`

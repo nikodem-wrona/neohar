@@ -4,26 +4,27 @@ Source: Nikodem's request of 2026-12-14 in the project thread. Change this file 
 
 ## In one paragraph
 
-neohar becomes personal agent swarm software. Nikodem has several devices and wants to use all of them at the same time, controlled from one place: the MacBook and the phone. A central server manages everything and keeps the state. Each device runs a node that talks to the server. Each node has Claude Code and Codex installed, behind one abstraction. Nikodem sends a task to one node ("implement X on the MacBook"); the node reports progress and asks questions when needed. Agents can talk to the server and to each other.
+neohar becomes personal agent swarm software. Nikodem has several devices and wants to use all of them at the same time, controlled from one place: the MacBook and the phone. A central server manages everything and gives one view of the state. Each device runs a node that talks to the server and to other nodes over the A2A protocol ([D08](../decisions/D08-a2a.md)). Each node has Claude Code and Codex installed, behind one abstraction. Nikodem sends a task to one node ("implement X on the MacBook"); the node reports progress and asks questions when needed. Agents can talk to the server and to each other.
 
 ## Components
 
 | Component | Runs on | Job |
 |---|---|---|
-| server | one always-on host ([D02](../decisions/D02-server-host.md)) | the single source of truth: devices, tasks, messages, questions, results |
-| node | every device in [devices.md](devices.md) | connects to the server, runs tasks through the agent runner, reports back |
+| server | the Raspberry Pi ([D02](../decisions/D02-server-host.md)) | the registry of nodes, the replica of every task, the outbox for sleeping nodes, the push to the apps ([D09](../decisions/D09-sync-and-recovery.md)) |
+| node | every device in [devices.md](devices.md) | an A2A agent: owns and runs its tasks through the agent runner, reports to the server |
 | agent runner | inside each node | one interface over Claude Code and Codex ([D05](../decisions/D05-runner-abstraction.md)) |
-| desktop app | MacBook | the control surface: devices, tasks, questions, results |
-| mobile app | phone | the same control surface, plus notifications for questions |
+| desktop app | MacBook, native ([D10](../decisions/D10-native-apps.md)) | the control surface: devices, tasks, questions, results; talks to the server only |
+| mobile app | phone, native | the same control surface, plus notifications for questions |
 
 ## What we keep from the old neohar
 
-The values, not the code by default: agents survive when a client quits, questions reach Nikodem on any device, every answer has a delivery record, the core owns the state and the UI only paints it. What code carries over: [reuse.md](reuse.md).
+The values, not the code by default: agents survive when a client quits, questions reach Nikodem on any device, every answer has a delivery record, the UI only paints what the server sends. What code carries over: [reuse.md](reuse.md). Nothing of the old code must stay ([D06](../decisions/D06-repo-strategy.md)).
 
 ## Non-goals
 
 - No terminal streaming and no live control of a Claude Code or Codex session. A task is a unit of work with progress, questions and a result.
 - No multi-user, no teams, no hosted service. One person and the devices of that person.
+- No rule that only the server keeps state: each node owns its tasks, and the server keeps a replica ([D08](../decisions/D08-a2a.md), [D09](../decisions/D09-sync-and-recovery.md)).
 - No plugin system or external adapter protocol: each agent CLI has its own adapter in the node.
 
 ## Done looks like

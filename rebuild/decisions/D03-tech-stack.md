@@ -27,7 +27,7 @@ For the apps, in every option:
 A for server and node, and one React web app for both screens. The node's main job is to drive Claude Code and Codex, and both ship TypeScript SDKs; speed of building beats reuse of Rust code that solved a different problem.
 
 ## Decision
-Keep Rust (option B) for the server and the node. Nikodem, 2026-12-14. The node drives `claude` and `codex` as child processes and parses their JSON event output ([agent-clis.md](../_shared/agent-clis.md)). Still open: the app option (one React web app or native apps) and native Windows or WSL for the `win` node.
+Keep Rust (option B) for the server and the node. Nikodem, 2026-12-14. The node drives `claude` and `codex` as child processes and parses their JSON event output ([agent-clis.md](../_shared/agent-clis.md)). Apps: native, Nikodem, 2026-12-14 (which framework: [D10](D10-native-apps.md)). The `win` node runs natively on Windows, not in WSL, Nikodem, 2026-12-14.
 
 ## Consequences
 Sets the language of the protocol types (stage 03) and which rows of [reuse.md](../_shared/reuse.md) are code and which are only patterns. Decide native Windows or WSL for the `win` node in the same answer.

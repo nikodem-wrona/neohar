@@ -23,4 +23,4 @@ Tailscale. Nodes and apps open one outbound connection (WebSocket over HTTPS) to
 Tailscale. Nikodem, 2026-12-14.
 
 ## Consequences
-The protocol of stage 03 is client-to-server only. Auth can lean on the tailnet but still needs its own tokens ([D07](D07-auth.md)).
+With full A2A ([D08](D08-a2a.md)), each node listens for A2A calls on its tailnet address, and the server listens for push notifications on its own. No port opens outside the tailnet. Auth still needs its own tokens ([D07](D07-auth.md)).
