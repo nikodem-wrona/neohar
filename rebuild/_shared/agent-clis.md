@@ -1,6 +1,6 @@
 # Agent CLIs - the headless modes the runner can use
 
-Checked on 2026-12-14 against the official pages below. Both harnesses run on Nikodem's subscriptions, signed in on each device, never on API keys ([vision.md](vision.md)). The CLIs change often: check the flags again before stage 03 and before each slice that touches the runner.
+Checked on 2026-12-14 against the official pages below. All three harnesses run on Nikodem's subscriptions, signed in on each device, never on API keys ([vision.md](vision.md)). The CLIs change often: check the flags again before stage 03 and before each slice that touches the runner.
 
 ## Claude Code
 
@@ -26,6 +26,20 @@ Source: <https://learn.chatgpt.com/docs/non-interactive-mode> (redirect of devel
 - `--output-schema <file>` enforces a JSON Schema on the final message; `-o <path>` writes the final message to a file.
 - A TypeScript SDK exists. Do not set `CODEX_API_KEY`: the node uses the ChatGPT sign-in of the device.
 
-## What both give the runner
+## Gemini (Antigravity CLI, `agy`)
 
-Start with a prompt in a folder, get a session id, read structured events, end with a final message, resume the session with a new prompt, attach MCP tools. That common shape is the runner interface of [D05](../decisions/D05-runner-abstraction.md).
+Sources: <https://antigravity.google/docs/cli/headless/>; the Gemini CLI README (<https://unpkg.com/@google/gemini-cli@0.71.1/README.md>) says Google AI Pro and Ultra access moved to Antigravity CLI, and Gemini CLI is for Gemini Code Assist Standard or Enterprise and API keys. So the Gemini harness of a subscription is `agy`, not `gemini`.
+
+- `agy -p "<prompt>"` runs one prompt and exits. `--print-timeout` limits it (default: no limit).
+- `--output-format json` gives `conversation_id`, `status` (`SUCCESS, ERROR, CANCELED, INTERRUPTED, INVALID, WAITING, RUNNING`), `response`, `usage`. `stream-json` gives NDJSON events `init`, `step_update` (steps of type `user_input`, `agent_response`, `tool`, `checkpoint`, subagent), `result`.
+- `--conversation <id>` continues a specific conversation; `--continue` the most recent one. `--input-format stream-json` keeps several turns in one process.
+- `--json-schema` puts schema-valid output in `structured_output`.
+- Permissions: `--mode` (default `auto` where available), `--dangerously-skip-permissions`, `--sandbox`, and `permissions.allow` rules in `~/.gemini/antigravity-cli/settings.json`. An action that needs approval and gets none is soft-denied; the run goes on.
+- Auth: headless runs use the cached credentials of an earlier interactive `agy` login on the device; with none, the run fails with `authentication required`.
+- Use from another program: a reply on the Google AI developers forum (2026-09-15, not an official document) says a local app may run `agy -p` as a child process with the cached sign-in, on the same subscription limits: <https://discuss.ai.google.dev/t/is-external-orchestration-of-antigravity-cli-headless-mode-supported-with-account-based-usage/183051>. Check the terms before slice work on this adapter.
+
+Not confirmed yet (check before the `agy` adapter is built): how `agy` loads MCP servers, and whether it runs natively on Windows and on Linux arm64.
+
+## What all three give the runner
+
+Start with a prompt in a folder, get a session id, read structured events, end with a final message (or schema-valid output), resume the session with a new prompt. Claude Code and Codex also attach MCP tools; for `agy` that is not confirmed. That common shape is the runner interface of [D05](../decisions/D05-runner-abstraction.md).

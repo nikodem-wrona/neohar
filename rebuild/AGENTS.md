@@ -1,6 +1,6 @@
 # neohar rebuild - the agent swarm workspace
 
-This workspace plans the rebuild of neohar as a personal agent swarm: a node on each device is an A2A agent that runs Claude Code and Codex, a server on the Pi keeps the registry and a replica of every task, and native desktop and phone apps control them. What leaves it: accepted decisions, an architecture, a protocol and a build plan of vertical slices.
+This workspace plans the rebuild of neohar as a personal agent swarm: a node on each device is an A2A agent that runs Claude Code, Codex and Gemini, a server on the Pi keeps the registry and a replica of every task, and native desktop and phone apps control them. What leaves it: accepted decisions, an architecture, a protocol and a build plan of vertical slices.
 
 ## Where things live
 

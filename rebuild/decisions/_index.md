@@ -5,7 +5,7 @@
 - [D02 where the server runs](D02-server-host.md) - Raspberry Pi, a MacBook or a small cloud VM (accepted)
 - [D03 tech stack](D03-tech-stack.md) - languages and frameworks for the server, the node and the two apps (accepted)
 - [D04 how agents talk to each other](D04-agent-messaging.md) - through the server or directly, and with which tools (accepted)
-- [D05 the agent runner and how a question waits](D05-runner-abstraction.md) - the one interface over Claude Code and Codex, and the flow of a question through A2A (accepted)
+- [D05 the agent runner and how a question waits](D05-runner-abstraction.md) - the one interface over Claude Code, Codex and Gemini, and the flow of a question through A2A (accepted)
 - [D06 where the new code lives](D06-repo-strategy.md) - this repository or a new one, and what happens to the old app (accepted)
 - [D07 auth of nodes and apps](D07-auth.md) - how the server knows a node or an app is Nikodem's (accepted)
 - [D08 full A2A between server and nodes](D08-a2a.md) - every node is an A2A agent on the tailnet; the server is an A2A client, registry and replica (accepted)

@@ -32,11 +32,12 @@ flowchart LR
 
 **Server (`nh server`, on `pi`, [D02](../../../decisions/D02-server-host.md)).** Axum on the tailnet address only. It owns the registry of nodes and their Agent Cards, the replica of every task, the outbox for offline nodes, the delivery record of each answer, the app tokens and the APNs device tokens ([D09](../../../decisions/D09-sync-and-recovery.md) rule 1). It is an A2A client of every node and the push-notification target of every task ([D08](../../../decisions/D08-a2a.md)). It serves the apps through the app API (below). It never runs an agent.
 
-**Node (`nh node`, on every device).** An A2A server on the device's tailnet address. It publishes an Agent Card (device, harnesses and versions, allowed folders, permission profiles). It owns its tasks: it stores them in a local SQLite log, runs them through the runner, and pushes every event to the server. It gives each agent an MCP server with `ask_question`, `report_progress`, `send_message`, `delegate_task`, `list_nodes` ([D05](../../../decisions/D05-runner-abstraction.md)). Before any text leaves the device, the node redacts secrets.
+**Node (`nh node`, on every device).** An A2A server on the device's tailnet address. It publishes an Agent Card (device, harnesses that are installed and signed in, with versions, allowed folders, permission profiles). It owns its tasks: it stores them in a local SQLite log, runs them through the runner, and pushes every event to the server. It gives each agent an MCP server with `ask_question`, `report_progress`, `send_message`, `delegate_task`, `list_nodes` ([D05](../../../decisions/D05-runner-abstraction.md)). Before any text leaves the device, the node redacts secrets.
 
-**Runner (inside the node).** One Rust trait, two adapters that run the CLIs as child processes ([D05](../../../decisions/D05-runner-abstraction.md), facts in [agent-clis.md](../../../_shared/agent-clis.md)):
+**Runner (inside the node).** One Rust trait, three adapters that run the CLIs as child processes ([D05](../../../decisions/D05-runner-abstraction.md), facts in [agent-clis.md](../../../_shared/agent-clis.md)):
 - `claude`: `claude -p --output-format stream-json --resume <id> --mcp-config <node tools> --permission-mode <from profile>`.
 - `codex`: `codex exec --json` / `codex exec resume <id>` with `--sandbox <from profile>` and the node's MCP tools in its config.
+- `gemini`: the Antigravity CLI, `agy -p --output-format stream-json --conversation <id> --mode <from profile>`, on the Google subscription. If `agy` cannot load the node's MCP tools, the adapter uses `--json-schema` so each turn ends as `done` or `question`; delegation and messages then are not open to Gemini agents until MCP works.
 The adapter maps the CLI's JSON events to `progress`, `question` (from the `ask_question` tool), `done` (final message, changed files, usage) and `failed`.
 
 **Apps (SwiftUI, [D10](../../../decisions/D10-native-apps.md)).** One Swift package for macOS and iOS. A Rust crate `nh-client` (exposed with UniFFI) holds the app API types and the connection, so the protocol has one home. The apps talk only to the server, never to a node. Screens: nodes (online, busy, harnesses), tasks (by node and by state), a task (progress, questions, result, children), new task, answer.
@@ -124,7 +125,7 @@ The tailnet is the outer wall ([D01](../../../decisions/D01-networking.md)). Eve
 | `crates/nh-web/src/tailscale.rs` | the server's and node's tailnet address lookup |
 | `crates/nh-web/src/push/` retry and allowlist logic | the APNs sender's retries |
 | `crates/nh-core/src/interaction/` delivery records | the `answers` table and its states |
-| `crates/nh-agents/` version checks | the runner's harness detection for the Agent Card |
+| `crates/nh-agents/` version checks | the runner's harness detection for the Agent Card (`claude`, `codex`, `agy`) |
 
 Everything else is deleted in slice 1.
 
@@ -133,3 +134,4 @@ Everything else is deleted in slice 1.
 - The exact URIs and payloads of the two A2A extensions (event cursor, question).
 - Whether the app API reuses JSON-RPC envelopes from `nh-a2a`.
 - The MCP transport between the node and each agent (stdio subprocess or local HTTP).
+- How `agy` loads MCP servers, and whether `agy` runs natively on Windows and Linux arm64 ([agent-clis.md](../../../_shared/agent-clis.md)).

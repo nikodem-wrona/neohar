@@ -1,10 +1,10 @@
 ---
 title: D05 the agent runner and how a question waits
-description: the one interface over Claude Code and Codex, and the flow of a question through A2A
+description: the one interface over Claude Code, Codex and Gemini, and the flow of a question through A2A
 status: accepted
 ---
 
-# D05 - What is the one abstraction over Claude Code and Codex, and how does an agent wait for an answer?
+# D05 - What is the one abstraction over Claude Code, Codex and Gemini, and how does an agent wait for an answer?
 
 ## Question
 A node must run a task on either harness without streaming or live control, report progress, and stop for questions. Nikodem asked for a proposal (2026-12-14). Facts about the CLIs: [agent-clis.md](../_shared/agent-clis.md).
@@ -34,6 +34,8 @@ Approvals are not questions. Each task runs with a permission profile (`read-onl
 
 ## Decision
 The recommendation, as proposed. Nikodem, 2026-12-14.
+
+Added the same day: Gemini is a third harness, on Nikodem's Google subscription. Its adapter runs the Antigravity CLI (`agy -p --output-format stream-json`, resume with `--conversation <id>`), because Google moved Google AI Pro and Ultra access from Gemini CLI to Antigravity CLI. Facts and open points: [agent-clis.md](../_shared/agent-clis.md). If `agy` cannot load the node's MCP tools, its adapter asks questions through `--json-schema` instead: the agent ends each turn with `{status: done | question, text}`.
 
 ## Consequences
 The node gives each agent an MCP server with `ask_question`, `report_progress`, `send_message`, `delegate_task`, `list_nodes`. The node stores the harness session id of each task.

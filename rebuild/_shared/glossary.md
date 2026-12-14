@@ -6,8 +6,8 @@
 | node | the process on a device that runs agents there; an A2A agent that owns the state of its own tasks |
 | device | a machine in [devices.md](devices.md); a device has at most one node |
 | app | the desktop app or the mobile app; it shows and changes state only through the server |
-| agent | one Claude Code or Codex session that works on a task |
-| harness | the CLI behind an agent: `claude` or `codex` |
+| agent | one Claude Code, Codex or Gemini session that works on a task |
+| harness | the CLI behind an agent: `claude`, `codex` or `agy` (Gemini) |
 | runner | the node's one interface over the harnesses ([D05](../decisions/D05-runner-abstraction.md)) |
 | task | an A2A task on one node: prompt, folder, harness, state, progress, result |
 | progress | a short status update from a running task; not a stream of tokens |

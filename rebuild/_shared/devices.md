@@ -10,4 +10,4 @@ One home for the list of machines. Fields marked `?` are not confirmed yet: ask 
 | `win` | Windows PC | Windows (version ?) | node | ? | native Windows, not WSL ([D03](../decisions/D03-tech-stack.md)) |
 | `phone` | iPhone (model ?) | iOS | native SwiftUI app only, no node | no | push through APNs ([D10](../decisions/D10-native-apps.md)) |
 
-Each node must have `claude` and `codex` installed and signed in. A node that sleeps (a MacBook with the lid closed) is offline: the server holds messages for it in its outbox and shows it as offline ([D09](../decisions/D09-sync-and-recovery.md)).
+Each node must have `claude`, `codex` and `agy` installed and signed in with Nikodem's subscriptions. A harness that is missing on a device is left out of that node's Agent Card. A node that sleeps (a MacBook with the lid closed) is offline: the server holds messages for it in its outbox and shows it as offline ([D09](../decisions/D09-sync-and-recovery.md)).
