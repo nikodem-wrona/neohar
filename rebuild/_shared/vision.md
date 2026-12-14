@@ -13,8 +13,8 @@ neohar becomes personal agent swarm software. Nikodem has several devices and wa
 | server | the Raspberry Pi ([D02](../decisions/D02-server-host.md)) | the registry of nodes, the replica of every task, the outbox for sleeping nodes, the push to the apps ([D09](../decisions/D09-sync-and-recovery.md)) |
 | node | every device in [devices.md](devices.md) | an A2A agent: owns and runs its tasks through the agent runner, reports to the server |
 | agent runner | inside each node | one interface over Claude Code and Codex ([D05](../decisions/D05-runner-abstraction.md)) |
-| desktop app | MacBook, native ([D10](../decisions/D10-native-apps.md)) | the control surface: devices, tasks, questions, results; talks to the server only |
-| mobile app | phone, native | the same control surface, plus notifications for questions |
+| desktop app | MacBook, SwiftUI ([D10](../decisions/D10-native-apps.md)) | the control surface: devices, tasks, questions, results; talks to the server only |
+| mobile app | iPhone, SwiftUI | the same control surface, plus notifications for questions |
 
 ## What we keep from the old neohar
 

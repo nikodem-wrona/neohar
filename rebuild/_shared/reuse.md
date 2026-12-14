@@ -7,7 +7,7 @@ The old code is a supervisor of interactive terminal panes on one Mac. The rebui
 | Old path | What it does | Use in the rebuild |
 |---|---|---|
 | `crates/nh-store/` | SQLite, state tables plus an event log in one transaction (transactional outbox), cursors, retention | the server's store: tasks, questions, messages, events. The pattern carries over even if the code does not. |
-| `crates/nh-web/src/push/` | Web Push to phones: RFC 8291 encryption, VAPID (RFC 8292), retries, allowlist | only the retry and allowlist logic: native apps use APNs or FCM ([D10](../decisions/D10-native-apps.md)) |
+| `crates/nh-web/src/push/` | Web Push to phones: RFC 8291 encryption, VAPID (RFC 8292), retries, allowlist | only the retry and allowlist logic: the native apps use APNs ([D10](../decisions/D10-native-apps.md)) |
 | `crates/nh-web/src/tailscale.rs` | reads `tailscale status`, maps a port with `tailscale serve` | the server's listener on the tailnet ([D01](../decisions/D01-networking.md)) |
 | `crates/nh-web/` pairing (`phone.pair_begin`, `POST /api/pair`) | pairs a phone with a one-time code | later, when sign-in stops being manual ([D07](../decisions/D07-auth.md)) |
 | `crates/nh-redact/` | removes secrets from text | the node redacts progress, questions and results before they leave the device |

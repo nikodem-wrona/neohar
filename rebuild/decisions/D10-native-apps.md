@@ -1,13 +1,13 @@
 ---
 title: D10 framework of the native apps
 description: which native toolkit the desktop app and the phone app use
-status: proposed
+status: accepted
 ---
 
 # D10 - Which framework do the native apps use?
 
 ## Question
-Nikodem chose native apps (2026-12-14, [D03](D03-tech-stack.md)). The desktop app runs on a MacBook. The phone platform is still open in [devices.md](../_shared/devices.md): the answer decides this.
+Nikodem chose native apps (2026-12-14, [D03](D03-tech-stack.md)). The desktop app runs on a MacBook. The phone is an iPhone (Nikodem, 2026-12-14; [devices.md](../_shared/devices.md)).
 
 ## Options
 | Option | For | Against |
@@ -21,6 +21,7 @@ Nikodem chose native apps (2026-12-14, [D03](D03-tech-stack.md)). The desktop ap
 SwiftUI with a shared Rust client crate, if the phone is an iPhone. If it is Android, Kotlin Multiplatform.
 
 ## Decision
+SwiftUI for macOS and iOS, one shared Swift package, with a Rust client crate exposed through UniFFI. Nikodem, 2026-12-14 (the phone is an iPhone).
 
 ## Consequences
-Stage 02 names the client crate and the app targets. Push notifications go through APNs (iPhone, Mac) or FCM (Android) from the server, which replaces the Web Push of the old app.
+Stage 02 names the client crate and the app targets. The server sends push notifications through APNs to the iPhone and the Mac, which replaces the Web Push of the old app. The apps build with Xcode on a MacBook; CI for them needs a macOS runner.

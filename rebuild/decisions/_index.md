@@ -10,4 +10,4 @@
 - [D07 auth of nodes and apps](D07-auth.md) - how the server knows a node or an app is Nikodem's (accepted)
 - [D08 full A2A between server and nodes](D08-a2a.md) - every node is an A2A agent on the tailnet; the server is an A2A client, registry and replica (accepted)
 - [D09 state sync and recovery](D09-sync-and-recovery.md) - who owns which state, how the server's replica stays current, and how each part recovers after a crash or sleep (proposed)
-- [D10 framework of the native apps](D10-native-apps.md) - which native toolkit the desktop app and the phone app use (proposed)
+- [D10 framework of the native apps](D10-native-apps.md) - which native toolkit the desktop app and the phone app use (accepted)
