@@ -201,7 +201,18 @@ pub async fn task(command: TaskCommand) -> anyhow::Result<ExitCode> {
                 }
                 return Ok(ExitCode::SUCCESS);
             }
-            follow(&target, Some(client), &created.node, &created.task_id).await
+            let printer = Printer {
+                from_start: true,
+                ..Printer::default()
+            };
+            follow(
+                &target,
+                Some(client),
+                printer,
+                &created.node,
+                &created.task_id,
+            )
+            .await
         }
         TaskCommand::Ls(list) => {
             let client = connect(&target(&list.connection)?).await?;
@@ -243,7 +254,7 @@ pub async fn task(command: TaskCommand) -> anyhow::Result<ExitCode> {
             let target = target(&show.connection)?;
             let (node, id) = split_ref(&show.task)?;
             if show.follow {
-                return follow(&target, None, node, id).await;
+                return follow(&target, None, Printer::default(), node, id).await;
             }
             let client = connect(&target).await?;
             let detail = client.task(node, id).await?;
@@ -278,10 +289,10 @@ fn exit_code(state: TaskState) -> ExitCode {
 async fn follow(
     target: &Target,
     mut client: Option<Client>,
+    mut printer: Printer,
     node: &str,
     task_id: &str,
 ) -> anyhow::Result<ExitCode> {
-    let mut printer = Printer::default();
     let mut said_lost = false;
     loop {
         let mut current = match client.take() {
@@ -345,6 +356,8 @@ async fn follow_once(
 /// each status message (progress lines, errors) below it.
 #[derive(Default)]
 struct Printer {
+    /// The CLI made the task: show `SUBMITTED` also when the first read finds a later state.
+    from_start: bool,
     header: bool,
     state: Option<TaskState>,
     queued: Option<bool>,
@@ -365,6 +378,13 @@ impl Printer {
                 row.project.as_deref().unwrap_or("-"),
                 row.harness
             );
+            if self.from_start && row.state != TaskState::Submitted {
+                println!(
+                    "{}  {}",
+                    time(&row.created_at),
+                    TaskState::Submitted.short()
+                );
+            }
         }
         if self.queued != Some(row.queued) {
             if row.queued {
