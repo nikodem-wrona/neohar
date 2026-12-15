@@ -1,1 +1,0 @@
-<harness> --disable daemon_auto_start

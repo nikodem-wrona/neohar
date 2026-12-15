@@ -1,0 +1,450 @@
+//! The CLI: the first client of the app API (`nh task new`, `nh task ls`, `nh task show`).
+//!
+//! It reads `cli.toml` in the config folder: `server` (for example `ws://pi:7700/app`),
+//! `token` and `app_id`. `NEOHAR_SERVER`, `NEOHAR_TOKEN` and `NEOHAR_APP_ID` replace them.
+
+use std::process::ExitCode;
+use std::time::Duration;
+
+use anyhow::{Context as _, bail};
+use clap::{Args, Subcommand};
+use nh_a2a::app::{CreateTask, Delivery, ListTasks, TaskDetail, topic};
+use nh_a2a::types::{Message, TaskState};
+use nh_client::Client;
+use serde::Deserialize;
+use serde_json::Value;
+
+use crate::dirs;
+
+/// How long `--follow` waits between two tries to reach the server.
+const RECONNECT_EVERY: Duration = Duration::from_secs(2);
+
+#[derive(Args, Clone, Debug, Default)]
+pub struct Connection {
+    /// The app API of the server, for example ws://pi:7700/app.
+    #[arg(long, global = true)]
+    server: Option<String>,
+}
+
+#[derive(Subcommand)]
+pub enum TaskCommand {
+    /// Send a task to a node. Follows it to the end unless --detach is given.
+    New(NewTask),
+    /// List the tasks, newest first.
+    Ls(ListArgs),
+    /// Show one task. --follow prints each change until the task ends.
+    Show(ShowArgs),
+    /// Cancel a task. The node kills the harness.
+    Cancel(TaskArg),
+}
+
+#[derive(Args)]
+pub struct NewTask {
+    #[command(flatten)]
+    connection: Connection,
+    /// The node that runs the task, for example mac-1.
+    #[arg(long)]
+    node: String,
+    /// A project id of the node (a [[projects]] entry of its node.toml).
+    #[arg(long)]
+    project: String,
+    /// The harness: claude (slice 1), or any.
+    #[arg(long, default_value = "claude")]
+    harness: String,
+    /// A permission profile; default: the default of the node.
+    #[arg(long)]
+    profile: Option<String>,
+    /// A short title; default: the first line of the prompt.
+    #[arg(long)]
+    title: Option<String>,
+    /// Do not follow the task: print its reference and stop.
+    #[arg(long)]
+    detach: bool,
+    /// The prompt.
+    #[arg(required = true, num_args = 1..)]
+    prompt: Vec<String>,
+}
+
+#[derive(Args)]
+pub struct ListArgs {
+    #[command(flatten)]
+    connection: Connection,
+    #[arg(long)]
+    node: Option<String>,
+    /// SUBMITTED, WORKING, INPUT_REQUIRED, COMPLETED, FAILED, CANCELED or REJECTED.
+    #[arg(long)]
+    state: Option<String>,
+    #[arg(long, default_value_t = 20)]
+    limit: u32,
+}
+
+#[derive(Args)]
+pub struct ShowArgs {
+    #[command(flatten)]
+    connection: Connection,
+    /// <node>/<taskId>
+    task: String,
+    #[arg(long, short)]
+    follow: bool,
+}
+
+#[derive(Args)]
+pub struct TaskArg {
+    #[command(flatten)]
+    connection: Connection,
+    /// <node>/<taskId>
+    task: String,
+}
+
+/// `cli.toml`.
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CliConfig {
+    server: Option<String>,
+    token: Option<String>,
+    app_id: Option<String>,
+}
+
+struct Target {
+    url: String,
+    token: String,
+    app_id: String,
+}
+
+fn target(connection: &Connection) -> anyhow::Result<Target> {
+    let path = dirs::config().join("cli.toml");
+    let config: CliConfig = match std::fs::read_to_string(&path) {
+        Ok(text) => toml::from_str(&text).with_context(|| format!("{}", path.display()))?,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => CliConfig::default(),
+        Err(error) => return Err(error).with_context(|| format!("{}", path.display())),
+    };
+    let env = |name: &str| std::env::var(name).ok().filter(|v| !v.is_empty());
+    let url = connection
+        .server
+        .clone()
+        .or_else(|| env("NEOHAR_SERVER"))
+        .or(config.server)
+        .unwrap_or_else(|| "ws://pi:7700/app".into());
+    let Some(token) = env("NEOHAR_TOKEN").or(config.token) else {
+        bail!(
+            "no app token: put `token = \"...\"` in {} (an [[apps]] token of server.toml)",
+            path.display()
+        );
+    };
+    let app_id = env("NEOHAR_APP_ID")
+        .or(config.app_id)
+        .unwrap_or_else(|| "cli".into());
+    Ok(Target { url, token, app_id })
+}
+
+async fn connect(target: &Target) -> anyhow::Result<Client> {
+    Ok(Client::connect(&target.url, &target.token, &target.app_id).await?)
+}
+
+fn split_ref(task: &str) -> anyhow::Result<(&str, &str)> {
+    task.split_once('/')
+        .filter(|(node, id)| !node.is_empty() && !id.is_empty())
+        .context("give the task as <node>/<taskId>")
+}
+
+pub async fn nodes(connection: &Connection) -> anyhow::Result<ExitCode> {
+    let client = connect(&target(connection)?).await?;
+    let nodes = client.nodes().await?;
+    if nodes.is_empty() {
+        println!("No nodes. Add [[nodes]] to server.toml.");
+    }
+    for node in nodes {
+        let state = if node.online { "online" } else { "offline" };
+        let mut line = format!(
+            "{:<10} {:<8} busy {}  {}",
+            node.node,
+            state,
+            node.busy,
+            node.harnesses.join(", ")
+        );
+        if node.queued > 0 {
+            line.push_str(&format!("  ({} queued)", node.queued));
+        }
+        if !node.description.is_empty() {
+            line.push_str(&format!("  - {}", node.description));
+        }
+        println!("{line}");
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+pub async fn task(command: TaskCommand) -> anyhow::Result<ExitCode> {
+    match command {
+        TaskCommand::New(new) => {
+            let target = target(&new.connection)?;
+            let client = connect(&target).await?;
+            let created = client
+                .create(&CreateTask {
+                    node: new.node.clone(),
+                    prompt: new.prompt.join(" "),
+                    project: Some(new.project.clone()),
+                    harness: new.harness.clone(),
+                    profile: new.profile.clone(),
+                    title: new.title.clone(),
+                    request_id: Some(nh_a2a::new_id()),
+                })
+                .await?;
+            let reference = format!("{}/{}", created.node, created.task_id);
+            if new.detach {
+                match created.delivery {
+                    Delivery::Delivered => println!("{reference}"),
+                    Delivery::Queued => println!(
+                        "{reference} (queued: {} does not answer; the server sends the task when it is back)",
+                        created.node
+                    ),
+                    Delivery::Failed => println!("{reference} (the node refused the task)"),
+                }
+                return Ok(ExitCode::SUCCESS);
+            }
+            follow(&target, Some(client), &created.node, &created.task_id).await
+        }
+        TaskCommand::Ls(list) => {
+            let client = connect(&target(&list.connection)?).await?;
+            let state = match &list.state {
+                Some(text) => {
+                    Some(TaskState::parse(text).with_context(|| format!("no state {text:?}"))?)
+                }
+                None => None,
+            };
+            let page = client
+                .tasks(&ListTasks {
+                    node: list.node.clone(),
+                    state,
+                    cursor: None,
+                    limit: Some(list.limit),
+                })
+                .await?;
+            if page.tasks.is_empty() {
+                println!("No tasks.");
+            }
+            for row in page.tasks {
+                let state = if row.queued {
+                    "QUEUED".to_owned()
+                } else {
+                    row.state.short().to_owned()
+                };
+                println!(
+                    "{:<10} {}  {:<14} {:<16} {}",
+                    time(&row.updated_at),
+                    format_args!("{}/{}", row.node, row.task_id),
+                    state,
+                    row.project.as_deref().unwrap_or("-"),
+                    row.title
+                );
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        TaskCommand::Show(show) => {
+            let target = target(&show.connection)?;
+            let (node, id) = split_ref(&show.task)?;
+            if show.follow {
+                return follow(&target, None, node, id).await;
+            }
+            let client = connect(&target).await?;
+            let detail = client.task(node, id).await?;
+            let mut printer = Printer::default();
+            printer.print(&detail);
+            Ok(exit_code(detail.row.state))
+        }
+        TaskCommand::Cancel(arg) => {
+            let client = connect(&target(&arg.connection)?).await?;
+            let (node, id) = split_ref(&arg.task)?;
+            let delivered = client.cancel(node, id).await?;
+            match delivered.delivery {
+                Delivery::Delivered => println!("Canceled."),
+                Delivery::Queued => println!("Queued: the node does not answer now."),
+                Delivery::Failed => println!("The node did not cancel the task (it has ended)."),
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+    }
+}
+
+fn exit_code(state: TaskState) -> ExitCode {
+    if state == TaskState::Completed {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
+}
+
+/// Prints a task as it changes, until it ends. When the server goes away, it tries again every
+/// 2 s and continues where it stopped: the replica has every event, so nothing is lost.
+async fn follow(
+    target: &Target,
+    mut client: Option<Client>,
+    node: &str,
+    task_id: &str,
+) -> anyhow::Result<ExitCode> {
+    let mut printer = Printer::default();
+    let mut said_lost = false;
+    loop {
+        let mut current = match client.take() {
+            Some(client) => client,
+            None => match connect(target).await {
+                Ok(client) => {
+                    if said_lost {
+                        println!("{}  Connected to the server again.", now());
+                        said_lost = false;
+                    }
+                    client
+                }
+                Err(error) => {
+                    if !said_lost {
+                        println!(
+                            "{}  The server does not answer ({error}). Trying again.",
+                            now()
+                        );
+                        said_lost = true;
+                    }
+                    tokio::time::sleep(RECONNECT_EVERY).await;
+                    continue;
+                }
+            },
+        };
+        match follow_once(&mut current, &mut printer, node, task_id).await {
+            Ok(Some(state)) => return Ok(exit_code(state)),
+            Ok(None) | Err(_) => {
+                if !said_lost {
+                    println!("{}  Lost the server. Trying again.", now());
+                    said_lost = true;
+                }
+                tokio::time::sleep(RECONNECT_EVERY).await;
+            }
+        }
+    }
+}
+
+/// Follows on one connection. `Ok(Some(state))` when the task ended, `Ok(None)` when the
+/// connection closed.
+async fn follow_once(
+    client: &mut Client,
+    printer: &mut Printer,
+    node: &str,
+    task_id: &str,
+) -> Result<Option<TaskState>, nh_client::Error> {
+    client.subscribe(vec![topic::task(node, task_id)]).await?;
+    loop {
+        let detail = client.task(node, task_id).await?;
+        printer.print(&detail);
+        if detail.row.state.is_final() {
+            return Ok(Some(detail.row.state));
+        }
+        if client.next_change().await.is_none() {
+            return Ok(None);
+        }
+    }
+}
+
+/// Prints what is new in a task since the last call: each change of state with its time, and
+/// each status message (progress lines, errors) below it.
+#[derive(Default)]
+struct Printer {
+    header: bool,
+    state: Option<TaskState>,
+    queued: Option<bool>,
+    history: usize,
+    result: bool,
+}
+
+impl Printer {
+    fn print(&mut self, detail: &TaskDetail) {
+        let row = &detail.row;
+        if !self.header {
+            self.header = true;
+            println!(
+                "{}/{}  {}  ({}, {})",
+                row.node,
+                row.task_id,
+                row.title,
+                row.project.as_deref().unwrap_or("-"),
+                row.harness
+            );
+        }
+        if self.queued != Some(row.queued) {
+            if row.queued {
+                println!(
+                    "{}  QUEUED     {} does not answer; the server retries",
+                    now(),
+                    row.node
+                );
+            }
+            self.queued = Some(row.queued);
+        }
+        if self.state != Some(row.state) {
+            println!("{}  {}", time(&row.updated_at), row.state.short());
+            self.state = Some(row.state);
+        }
+        for message in detail.task.history.iter().skip(self.history) {
+            println!("{}", message_line(message));
+        }
+        self.history = self.history.max(detail.task.history.len());
+        if row.state.is_final() && !self.result {
+            self.result = true;
+            print_result(detail);
+        }
+    }
+}
+
+fn message_line(message: &Message) -> String {
+    let reason = message
+        .meta_str(nh_a2a::ext::key::REASON)
+        .map(|reason| format!(" [{reason}]"))
+        .unwrap_or_default();
+    format!("          {}{}", message.text_content(), reason)
+}
+
+fn print_result(detail: &TaskDetail) {
+    let Some(result) = detail
+        .task
+        .artifacts
+        .iter()
+        .find(|artifact| artifact.name.as_deref() == Some("result"))
+    else {
+        return;
+    };
+    for part in &result.parts {
+        if let Some(text) = &part.text {
+            println!("\nResult:\n{}", text.trim());
+        }
+        if let Some(data) = &part.data {
+            let files = data
+                .get("changedFiles")
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default();
+            if files.is_empty() {
+                println!("\nNo changed files.");
+            } else {
+                println!("\nChanged files:");
+                for file in files {
+                    println!(
+                        "  {:<9} {}",
+                        file.get("change").and_then(Value::as_str).unwrap_or("?"),
+                        file.get("path").and_then(Value::as_str).unwrap_or("?")
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// A time of the protocol as local `HH:MM:SS`.
+fn time(text: &str) -> String {
+    text.parse::<jiff::Timestamp>()
+        .map(|ts| {
+            ts.to_zoned(jiff::tz::TimeZone::system())
+                .strftime("%H:%M:%S")
+                .to_string()
+        })
+        .unwrap_or_else(|_| text.to_owned())
+}
+
+fn now() -> String {
+    time(&nh_a2a::now())
+}

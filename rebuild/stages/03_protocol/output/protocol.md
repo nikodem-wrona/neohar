@@ -27,7 +27,7 @@ Status: draft (stage 03). Built on the approved [architecture](../../02_architec
 
 | File | Holds |
 |---|---|
-| `server.toml` on `pi` | one token per node and per app; the server's own token for calls to nodes |
+| `server.toml` on `pi` | for each node: its URL, the token it sends to the server (`token`) and the token the server sends to it (`call_token`, the node's own `token`); one token per app |
 | `node.toml` on each device | the node's id, its token (which the server and other nodes send to it), the server's URL and token, and the tokens of the other nodes it may call |
 
 Nikodem makes the tokens (`nh token new`) and copies them by hand. The server rejects a push whose `<node-id>` does not match the token.
@@ -131,6 +131,7 @@ A task starts with `SendMessage` whose `message` has no `taskId`. The node reads
 | `neohar.parentTaskId` | string | no | for a delegation: `<node>/<taskId>` of the parent |
 | `neohar.depth` | int | no | 0 for a task from an app; the parent's depth + 1 for a delegation |
 | `neohar.title` | string | no | a short title for the apps; else the node makes one from the prompt |
+| `neohar.taskId` | string | no | the task id that the caller chose (the server sets it, so `tasks.create` can return the id while the message waits in the outbox); the node uses it when it is free, else it makes one |
 
 The text parts of the message are the prompt. The node pushes every event to the server anyway (section 8), so a task from the server has no `configuration.taskPushNotificationConfig`. A delegation names the parent's node there: `{url: "http://<parent-node>:7710/push", token: <random per task>}`. `configuration.returnImmediately` is `true`: the node answers with the `Task` in `SUBMITTED` at once and runs it in the background.
 
@@ -165,6 +166,8 @@ stateDiagram-v2
   INPUT_REQUIRED --> CANCELED
   FAILED --> WORKING: retry
 ```
+
+The first event of every task (`SUBMITTED`) carries `metadata.neohar.task`: `{title, prompt, project, harness, profile, origin, createdAt}`. With it, the server can build its replica from the events alone ([D09](../../../decisions/D09-sync-and-recovery.md) rule 7).
 
 `FAILED --> WORKING` is ours (A2A treats `FAILED` as final): a retry is a `SendMessage` to the same `taskId` with `neohar.retry = true`, and the node resumes the harness session. Clients that do not know the extension never see it.
 
@@ -213,7 +216,7 @@ At `COMPLETED` the task has one artifact with `name: "result"`:
 
 ## 8. Sync (`urn:neohar:ext:events:v1`, [D09](../../../decisions/D09-sync-and-recovery.md))
 
-**Push.** For every event in its log, the node POSTs the A2A `StreamResponse` (`statusUpdate` or `artifactUpdate`) to `http://pi:7700/push/<node-id>` with its bearer token, whatever push config the task has. If the task has a push config (a delegation), the node also POSTs the event there with the config's token in the `X-A2A-Notification-Token` header (check the header name against the spec in slice 1). The event's `metadata` carries `{"neohar.seq": 1234, "neohar.nodeId": "win"}`. The server answers 204 after it stored the event; anything else leaves the event unpushed and the node retries.
+**Push.** For every event in its log, the node POSTs the A2A `StreamResponse` (`statusUpdate` or `artifactUpdate`) to `http://pi:7700/push/<node-id>` with its bearer token, whatever push config the task has. If the task has a push config (a delegation), the node also POSTs the event there with the config's token in the `X-A2A-Notification-Token` header (check the header name against the spec in slice 1). The event's `metadata` carries `{"neohar.seq": 1234, "neohar.nodeId": "win"}`. The server answers 204 after it stored the event (or when it has it already); anything else leaves the event unpushed and the node retries. When the `seq` is not `last + 1`, the server answers 409 and pulls (below); the retry of the node then finds the event stored.
 
 **Card push.** When its card hash changes, the node POSTs `{"kind": "card", "card": <extended card>}` to `http://pi:7700/push/<node-id>`.
 
@@ -227,7 +230,7 @@ Result: `{"events": [{"seq", "taskId", "event": <StreamResponse>}], "lastSeq": 1
 
 **Outbox.** The server keeps every `SendMessage` it could not deliver. It retries after 5 s, doubling up to 5 min, without limit, and at once when the node pushes anything. The `messageId` stays the same on every retry.
 
-**Liveness.** The server calls `GET /.well-known/agent-card.json` on each node every 30 s. Three failures in a row mark the node offline.
+**Liveness.** The server calls `GET /.well-known/agent-card.json` on each online node every 30 s, and on each offline node every 5 s, so a node that starts or wakes is seen soon. Three failures in a row mark the node offline.
 
 ## 9. Agent tools (MCP) and the registry
 
@@ -285,6 +288,8 @@ JSON-RPC 2.0 over `ws://pi:7700/app`; the first frame is `{"method": "hello", "p
 
 Server notifications: `{"method": "changed", "params": {"topic", "id", "version"}}`. The app then reads what changed; the server sends no partial state. Each `tasks.*` write carries a client `requestId`; a repeat returns the first answer.
 
+`hello` answers `{serverVersion}`. `tasks.list` also takes `limit` (default 50) and returns `{tasks, nextCursor}`. `tasks.get` returns `{row, prompt, task, version}`, where `version` is the `seq` of the last event that the replica applied to the task. `delivery` can also be `failed`: the node refused the message, and the server does not retry it.
+
 **APNs** (with the native apps, [D11](../../../decisions/D11-terminal-ui-first.md)) goes to every registered device for: a new question, a task that ended (`COMPLETED`, `FAILED`, `REJECTED`), and a node that stayed offline with tasks in the outbox for more than one hour.
 
 ## 12. Error codes (ours)
@@ -295,3 +300,5 @@ Server notifications: `{"method": "changed", "params": {"topic", "id", "version"
 | -32051 | `neohar.cursor_too_old` | `neohar/GetEvents` with a cursor before the log start |
 | -32052 | `neohar.node_offline` | an app call that needs the node now (none in v1; `tasks.*` queue instead) |
 | -32053 | `neohar.not_allowed` | a project, profile or harness that the card does not allow |
+| -32060 | `neohar.unauthorized` | app API: a first frame that is not `hello` with a known app token; the server closes the connection |
+| -32061 | `neohar.unknown_node` | app API: a node that is not in `server.toml` |

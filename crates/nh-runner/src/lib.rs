@@ -1,0 +1,111 @@
+//! The runner: one trait, one adapter per harness ([D05], protocol section 10).
+//!
+//! An adapter runs a harness CLI as a child process in the task folder, reads its JSON events
+//! and turns them into [`RunEvent`]s and one [`Outcome`]. Slice 1 has the `claude` adapter.
+//!
+//! [D05]: ../../rebuild/decisions/D05-runner-abstraction.md
+
+mod claude;
+mod git;
+mod process;
+
+use std::future::Future;
+use std::path::PathBuf;
+use std::pin::Pin;
+
+use serde_json::Value;
+use tokio::sync::{mpsc, watch};
+
+pub use claude::Claude;
+pub use git::{Change, ChangedFile, Snapshot};
+
+/// The rule text that every run gets (protocol section 10).
+pub const RULES: &str = "You run as a task of neohar, without a person at the terminal. \
+Work only in the current folder. When you are done, end with a short summary of what you changed.";
+
+/// What a run needs.
+#[derive(Clone, Debug)]
+pub struct RunRequest {
+    pub task_id: String,
+    pub prompt: String,
+    pub folder: PathBuf,
+    /// A permission profile: `read-only`, `edit-in-folder` or `full`.
+    pub profile: String,
+    /// The harness session to resume, if any.
+    pub resume: Option<String>,
+}
+
+/// What a run tells while it runs.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RunEvent {
+    /// The harness session id: keep it for a resume.
+    Session(String),
+    /// A line of progress, at most 200 characters.
+    Progress(String),
+}
+
+/// A run that ended well.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Done {
+    /// The final message of the harness.
+    pub summary: String,
+    pub session_id: Option<String>,
+    /// What the harness reports about its usage, for information only.
+    pub usage: Value,
+    pub turns: u32,
+}
+
+/// How a run ended.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Outcome {
+    Done(Done),
+    /// The harness failed: an error event or an exit code that is not 0.
+    Failed {
+        message: String,
+        session_id: Option<String>,
+    },
+    /// The run was cancelled and its process tree killed.
+    Canceled,
+}
+
+/// A boxed future, so a node can keep `Arc<dyn Runner>`.
+pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
+
+/// One harness adapter.
+pub trait Runner: Send + Sync {
+    /// The harness id: `claude`, `codex`, `gemini`.
+    fn id(&self) -> &'static str;
+
+    /// The version of the installed CLI, or `None` when it is not installed.
+    fn detect(&self) -> BoxFuture<'_, Option<String>>;
+
+    /// Runs one turn. Events go to `events`. When `cancel` becomes `true`, the adapter kills the
+    /// process tree and returns [`Outcome::Canceled`].
+    fn run(
+        &self,
+        request: RunRequest,
+        events: mpsc::UnboundedSender<RunEvent>,
+        cancel: watch::Receiver<bool>,
+    ) -> BoxFuture<'_, Outcome>;
+}
+
+/// Cuts `text` to at most `max` characters, with `…` at the end when it cut.
+pub fn clip(text: &str, max: usize) -> String {
+    let text = text.trim();
+    if text.chars().count() <= max {
+        return text.to_owned();
+    }
+    let mut out: String = text.chars().take(max.saturating_sub(1)).collect();
+    out.push('…');
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn clip_counts_chars() {
+        assert_eq!(super::clip(" abc ", 5), "abc");
+        assert_eq!(super::clip("abcdef", 4), "abc…");
+        assert_eq!(super::clip("ąęść", 3), "ąę…");
+    }
+}

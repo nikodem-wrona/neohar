@@ -1,7 +1,7 @@
 // Conventional Commits for neohar: the types, the scopes, the parser and the linter.
 //
 // The commit-msg hook (.githooks/commit-msg), `mise run check:commits`, the commits workflow and
-// `mise run release` all read commits through this file, so they agree on one grammar:
+// the release all read commits through this file, so they agree on one grammar:
 //
 //   <type>[(<scope>)][!]: <description>
 //
@@ -32,24 +32,18 @@ export const TYPES: Record<string, string> = {
 };
 
 export const SCOPES: Record<string, string> = {
-  agents: 'crates/nh-agents: the adapters of Claude Code and Codex, hooks and screen rules',
-  api: 'crates/nh-proto: the JSON-RPC API, the wire types and generated.ts',
-  cli: 'crates/nh: the nh binary, its commands, the hook shim and nh daemon',
-  core: 'crates/nh-core: the state actor, projections, interactions and policy',
+  a2a: 'crates/nh-a2a: the A2A types, our extensions and the app API types',
+  cli: 'crates/nh: the nh binary and its commands',
+  client: 'crates/nh-client: the client of the app API',
   deps: 'a change of the dependencies only',
-  desktop: 'apps/desktop: the Tauri app, its windows and native integrations',
-  golden: 'tools/nh-golden, tools/nh-record and tests/harness-golden: the recordings',
-  holder: 'crates/nh-hold: the PTY owner of a pane',
-  phone: 'apps/web and crates/nh-web: the phone app and its listener',
+  node: 'crates/nh-node: the A2A server of a device, its tasks and the push to the server',
+  rebuild: 'rebuild/: the ICM workspace of the rebuild (decisions, architecture, protocol, slices)',
   redact: 'crates/nh-redact: the redaction of secrets',
-  release: 'only `chore(release): <version>`, which `mise run release` makes',
-  remote: 'crates/nh-remote: the links to other machines over ssh',
-  rich: 'crates/nh-rich: the rich content of the cards and the plan view',
-  store: 'crates/nh-store: the SQLite database and its schema',
-  term: 'crates/nh-term: the VT engine, frames and snapshots',
-  tools: 'tools/ and scripts/: the test, bench and check tools',
-  ui: 'packages/: the webview, the renderer and the transport',
-  website: 'website/: the documentation site',
+  release: 'only `chore(release): <version>`, which a release makes',
+  runner: 'crates/nh-runner: the runner trait and the harness adapters',
+  server: 'crates/nh-server: the registry, the replica, the outbox and the app API',
+  store: 'crates/nh-store: the SQLite stores of the node and the server',
+  tools: 'scripts/: the check tools',
 };
 
 /** The longest header, without the ` (#123)` that GitHub adds to a squash merge. */
@@ -151,7 +145,7 @@ export function lint(message: string, opts: { allowFixup?: boolean } = {}): stri
     );
   }
   if (commit.scope === 'release' && (commit.type !== 'chore' || !SEMVER.test(commit.description))) {
-    faults.push('the scope "release" is only for "chore(release): <version>" of mise run release');
+    faults.push('the scope "release" is only for "chore(release): <version>" of a release');
   }
   if (/^[A-Z]/.test(commit.description)) {
     faults.push('start the description with a verb in the imperative, in lowercase ("add", "fix")');

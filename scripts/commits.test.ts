@@ -19,9 +19,9 @@ const commit = (message: string): Commit => {
 
 describe('parse', () => {
   it('reads the type, the scope and the description', () => {
-    expect(parse('feat(ui): show the errors of commands')).toEqual({
+    expect(parse('feat(node): show the errors of commands')).toEqual({
       type: 'feat',
-      scope: 'ui',
+      scope: 'node',
       breaking: false,
       description: 'show the errors of commands',
       breakingNote: null,
@@ -34,15 +34,15 @@ describe('parse', () => {
   });
 
   it('reads a "!" and a BREAKING CHANGE footer as a breaking change', () => {
-    expect(parse('feat(api)!: remove pane.paste_confirm')?.breaking).toBe(true);
+    expect(parse('feat(a2a)!: remove pane.paste_confirm')?.breaking).toBe(true);
     const c = commit(
-      'feat(api)!: remove pane.paste_confirm\n\nWhy.\n\nBREAKING CHANGE: clients send\npane.paste.\n\nCo-Authored-By: A <a@b.c>',
+      'feat(a2a)!: remove pane.paste_confirm\n\nWhy.\n\nBREAKING CHANGE: clients send\npane.paste.\n\nCo-Authored-By: A <a@b.c>',
     );
     expect(c.breakingNote).toBe('clients send pane.paste.');
   });
 
   it('reads the number of the pull request of a squash merge', () => {
-    const c = commit('fix(core): keep the holder of a moved pane (#12)');
+    const c = commit('fix(server): keep the holder of a moved pane (#12)');
     expect(c.pr).toBe(12);
     expect(c.description).toBe('keep the holder of a moved pane');
   });
@@ -58,7 +58,7 @@ describe('parse', () => {
 describe('lint', () => {
   it('accepts a good message with a body and trailers', () => {
     const message =
-      'perf(term): build a frame in one pass\n\nThe bench: 1.9 ms to 1.2 ms.\n\nCo-Authored-By: A <a@b.c>';
+      'perf(store): read the events in one pass\n\nThe bench: 1.9 ms to 1.2 ms.\n\nCo-Authored-By: A <a@b.c>';
     expect(lint(message)).toEqual([]);
   });
 
@@ -97,7 +97,7 @@ describe('lint', () => {
 
   it('tells how to write a revert and refuses a merge', () => {
     expect(lint('Revert "feat: a"')[1]).toContain('revert: <the header');
-    expect(lint('revert: feat(ui): add x\n\nThis reverts commit abc.')).toEqual([]);
+    expect(lint('revert: feat(node): add x\n\nThis reverts commit abc.')).toEqual([]);
     expect(lint("Merge branch 'x'")[1]).toContain('linear history');
   });
 
@@ -130,7 +130,7 @@ describe('cleanMessage', () => {
 describe('versions', () => {
   it('gives each commit its level', () => {
     expect(level(commit('feat!: a'))).toBe('major');
-    expect(level(commit('refactor(api)!: a'))).toBe('major');
+    expect(level(commit('refactor(a2a)!: a'))).toBe('major');
     expect(level(commit('feat: a'))).toBe('minor');
     expect(level(commit('fix: a'))).toBe('patch');
     expect(level(commit('perf: a'))).toBe('patch');
@@ -153,8 +153,8 @@ describe('versions', () => {
 
   it('wants the title of a pull request to keep the level of its commits', () => {
     const commits = [commit('fix: a'), commit('feat: b')];
-    expect(titleLevelFault(commit('feat(ui): c'), commits)).toBeNull();
-    expect(titleLevelFault(commit('fix(ui): c'), commits)).toContain('the type "feat"');
+    expect(titleLevelFault(commit('feat(node): c'), commits)).toBeNull();
+    expect(titleLevelFault(commit('fix(node): c'), commits)).toContain('the type "feat"');
     expect(titleLevelFault(commit('feat: c'), [commit('feat!: d')])).toContain('"!"');
     expect(titleLevelFault(commit('docs: c'), [commit('test: d')])).toBeNull();
   });

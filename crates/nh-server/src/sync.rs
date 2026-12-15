@@ -1,0 +1,378 @@
+//! Sync with the nodes (protocol section 8, D09): the push endpoint, the catch-up, liveness and
+//! the outbox.
+
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use axum::extract::{Path, State};
+use axum::http::{HeaderMap, StatusCode, header};
+use nh_a2a::app::{Delivery, topic};
+use nh_a2a::ext::{GetEventsRequest, GetEventsResponse, LoggedEvent, code, key, method, seq_of};
+use nh_a2a::rpc;
+use nh_a2a::types::{AgentCard, StreamResponse, TaskState};
+use nh_store::{Applied, OutboxRow};
+use serde_json::{Value, json};
+
+use crate::Inner;
+
+/// How often the server reads the card of each online node.
+const LIVENESS_EVERY: Duration = Duration::from_secs(30);
+/// How often it tries a node that is offline, so a node that starts or wakes is seen soon.
+const OFFLINE_PROBE_EVERY: Duration = Duration::from_secs(5);
+/// Failures in a row before a node is offline.
+const OFFLINE_AFTER: u32 = 3;
+/// The first wait of the outbox; it doubles up to [`OUTBOX_MAX`].
+const OUTBOX_MIN: Duration = Duration::from_secs(5);
+const OUTBOX_MAX: Duration = Duration::from_secs(300);
+/// The outbox looks for due rows at least this often.
+const OUTBOX_TICK: Duration = Duration::from_secs(1);
+const PAGE: u32 = 500;
+
+fn now_ms() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
+        .unwrap_or(0)
+}
+
+/// `POST /push/<node-id>`: one event of a node.
+pub(crate) async fn push(
+    State(inner): State<Arc<Inner>>,
+    Path(node): Path<String>,
+    headers: HeaderMap,
+    body: axum::body::Bytes,
+) -> StatusCode {
+    let Some(entry) = inner.config.node(&node) else {
+        return StatusCode::UNAUTHORIZED;
+    };
+    let auth = headers
+        .get(header::AUTHORIZATION)
+        .and_then(|value| value.to_str().ok());
+    if !nh_a2a::bearer_matches(auth, &entry.token) {
+        return StatusCode::UNAUTHORIZED;
+    }
+    let Ok(event) = serde_json::from_slice::<StreamResponse>(&body) else {
+        return StatusCode::BAD_REQUEST;
+    };
+    let Some(seq) = seq_of(event.metadata()) else {
+        return StatusCode::BAD_REQUEST;
+    };
+    if event
+        .metadata()
+        .get(key::NODE_ID)
+        .and_then(Value::as_str)
+        .is_some_and(|id| id != node)
+    {
+        return StatusCode::FORBIDDEN;
+    }
+    mark_online(&inner, &node);
+    let logged = LoggedEvent {
+        seq,
+        task_id: event.task_id().to_owned(),
+        event,
+    };
+    match apply(&inner, &node, &logged) {
+        Ok(Applied::Applied { .. } | Applied::Old) => StatusCode::NO_CONTENT,
+        Ok(Applied::Gap { last_seq }) => {
+            tracing::info!(%node, last_seq, seq, "gap in the pushed events: pull");
+            tokio::spawn(catch_up(inner.clone(), node));
+            StatusCode::CONFLICT
+        }
+        Err(error) => {
+            tracing::error!(%node, %error, "could not store a pushed event");
+            StatusCode::INTERNAL_SERVER_ERROR
+        }
+    }
+}
+
+/// Applies an event and tells the app connections.
+fn apply(inner: &Inner, node: &str, logged: &LoggedEvent) -> Result<Applied, nh_store::Error> {
+    let applied = inner.store().apply_event(node, logged)?;
+    if let Applied::Applied { task_id, seq } = &applied {
+        let id = format!("{node}/{task_id}");
+        inner.changed(topic::TASKS, &id, *seq);
+        inner.changed(&topic::task(node, task_id), &id, *seq);
+        let state_changed = match &logged.event {
+            StreamResponse::StatusUpdate(event) => {
+                event.status.state != TaskState::Working || event.status.message.is_none()
+            }
+            _ => false,
+        };
+        if state_changed {
+            inner.nodes_changed(node);
+        }
+    }
+    Ok(applied)
+}
+
+/// A sign of life from a node: when it was offline, pull its events and send its outbox.
+fn mark_online(inner: &Arc<Inner>, node: &str) {
+    match inner.store().set_online(node, true) {
+        Ok(true) => {
+            tracing::info!(%node, "node is online");
+            inner.nodes_changed(node);
+            tokio::spawn(catch_up(inner.clone(), node.to_owned()));
+        }
+        Ok(false) => {}
+        Err(error) => tracing::error!(%node, %error, "could not store the node state"),
+    }
+    tokio::spawn(flush_node(inner.clone(), node.to_owned()));
+}
+
+/// Calls one JSON-RPC method on a node.
+pub(crate) async fn call_node(
+    inner: &Inner,
+    node: &str,
+    method: &str,
+    params: Value,
+) -> Result<Result<Value, rpc::Error>, String> {
+    let entry = inner
+        .config
+        .node(node)
+        .ok_or_else(|| format!("no node {node} in server.toml"))?;
+    let response = inner
+        .http
+        .post(format!("{}/a2a", entry.url.trim_end_matches('/')))
+        .bearer_auth(&entry.call_token)
+        .json(&rpc::Request::new(nh_a2a::new_id(), method, params))
+        .send()
+        .await
+        .map_err(|error| error.to_string())?;
+    if !response.status().is_success() {
+        return Err(format!("the node answered {}", response.status()));
+    }
+    let response: rpc::Response = response.json().await.map_err(|error| error.to_string())?;
+    Ok(response.into_result())
+}
+
+/// Pulls the events of a node after the replica's `last_seq`, page by page (D09 rule 4).
+pub(crate) async fn catch_up(inner: Arc<Inner>, node: String) {
+    {
+        let mut pulling = inner
+            .pulling
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if !pulling.insert(node.clone()) {
+            return;
+        }
+    }
+    if let Err(error) = pull(&inner, &node).await {
+        tracing::info!(%node, %error, "catch-up stopped");
+    }
+    inner
+        .pulling
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .remove(&node);
+}
+
+async fn pull(inner: &Inner, node: &str) -> Result<(), String> {
+    loop {
+        let after = inner.store().last_seq(node).map_err(|e| e.to_string())?;
+        let params = serde_json::to_value(GetEventsRequest {
+            after_seq: after,
+            page_size: PAGE,
+        })
+        .map_err(|e| e.to_string())?;
+        let result = call_node(inner, node, method::GET_EVENTS, params).await?;
+        let page: GetEventsResponse = match result {
+            Ok(value) => serde_json::from_value(value).map_err(|e| e.to_string())?,
+            Err(error) if error.code == code::CURSOR_TOO_OLD => {
+                // The full resync with ListTasks comes with slice 4.
+                return Err(format!("the node log no longer has seq {}", after + 1));
+            }
+            Err(error) => return Err(error.to_string()),
+        };
+        let mut applied = 0;
+        for logged in &page.events {
+            match apply(inner, node, logged).map_err(|e| e.to_string())? {
+                Applied::Applied { .. } => applied += 1,
+                Applied::Old => {}
+                Applied::Gap { last_seq } => {
+                    return Err(format!("the page skips from {last_seq} to {}", logged.seq));
+                }
+            }
+        }
+        if applied > 0 {
+            tracing::info!(%node, applied, "pulled events");
+        }
+        let now = inner.store().last_seq(node).map_err(|e| e.to_string())?;
+        if page.events.is_empty() || now >= page.last_seq {
+            return Ok(());
+        }
+    }
+}
+
+/// Reads the card of every online node every 30 s (protocol section 8, "Liveness"), and of
+/// every offline node every 5 s. At start, it also pulls from every node that answers.
+pub(crate) async fn liveness(inner: Arc<Inner>) {
+    let mut failures: HashMap<String, u32> = HashMap::new();
+    let mut next: HashMap<String, tokio::time::Instant> = HashMap::new();
+    let mut pulled_at_start: HashSet<String> = HashSet::new();
+    loop {
+        let now = tokio::time::Instant::now();
+        for entry in inner.config.nodes.clone() {
+            let node = entry.id.clone();
+            if next.get(&node).is_some_and(|at| *at > now) {
+                continue;
+            }
+            let online = match read_card(&inner, &entry).await {
+                Ok(card) => {
+                    failures.remove(&node);
+                    match inner.store().set_card(&node, &card) {
+                        Ok(true) => inner.nodes_changed(&node),
+                        Ok(false) => {}
+                        Err(error) => tracing::error!(%node, %error, "could not store the card"),
+                    }
+                    mark_online(&inner, &node);
+                    if pulled_at_start.insert(node.clone()) {
+                        tokio::spawn(catch_up(inner.clone(), node.clone()));
+                    }
+                    true
+                }
+                Err(error) => {
+                    let count = failures.entry(node.clone()).or_default();
+                    *count += 1;
+                    tracing::debug!(%node, %error, failures = *count, "node did not answer");
+                    if *count >= OFFLINE_AFTER
+                        && matches!(inner.store().set_online(&node, false), Ok(true))
+                    {
+                        tracing::info!(%node, "node is offline");
+                        inner.nodes_changed(&node);
+                    }
+                    *count < OFFLINE_AFTER
+                        && inner
+                            .store()
+                            .node(&node)
+                            .ok()
+                            .flatten()
+                            .is_some_and(|n| n.online)
+                }
+            };
+            let wait = if online {
+                LIVENESS_EVERY
+            } else {
+                OFFLINE_PROBE_EVERY
+            };
+            next.insert(node, tokio::time::Instant::now() + wait);
+        }
+        tokio::time::sleep(Duration::from_secs(1)).await;
+    }
+}
+
+async fn read_card(inner: &Inner, entry: &crate::config::NodeEntry) -> Result<AgentCard, String> {
+    let response = inner
+        .http
+        .get(format!(
+            "{}/.well-known/agent-card.json",
+            entry.url.trim_end_matches('/')
+        ))
+        .bearer_auth(&entry.call_token)
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    if !response.status().is_success() {
+        return Err(format!("the node answered {}", response.status()));
+    }
+    response.json().await.map_err(|e| e.to_string())
+}
+
+/// Sends the due rows of the outbox, without end.
+pub(crate) async fn outbox(inner: Arc<Inner>) {
+    loop {
+        let due = inner.store().outbox_due(now_ms(), None);
+        match due {
+            Ok(rows) => {
+                for row in rows {
+                    deliver(&inner, row).await;
+                }
+            }
+            Err(error) => tracing::error!(%error, "could not read the outbox"),
+        }
+        let _ = tokio::time::timeout(OUTBOX_TICK, inner.outbox_wake.notified()).await;
+    }
+}
+
+/// Sends every pending row of one node now, whatever its time.
+pub(crate) async fn flush_node(inner: Arc<Inner>, node: String) {
+    let rows = match inner.store().outbox_due(now_ms(), Some(&node)) {
+        Ok(rows) => rows,
+        Err(error) => {
+            tracing::error!(%error, "could not read the outbox");
+            return;
+        }
+    };
+    for row in rows {
+        deliver(&inner, row).await;
+    }
+}
+
+/// Sends one row. The same `messageId` goes with every try, so the node applies it once.
+pub(crate) async fn deliver(inner: &Inner, row: OutboxRow) -> Delivery {
+    {
+        let mut sending = inner
+            .sending
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if !sending.insert(row.id) {
+            return Delivery::Queued;
+        }
+    }
+    let delivery = deliver_inner(inner, &row).await;
+    inner
+        .sending
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .remove(&row.id);
+    delivery
+}
+
+async fn deliver_inner(inner: &Inner, row: &OutboxRow) -> Delivery {
+    let store_result = match call_node(inner, &row.node_id, &row.method, row.params.clone()).await {
+        Ok(Ok(_)) => {
+            tracing::info!(node = %row.node_id, method = %row.method, "outbox message delivered");
+            inner
+                .store()
+                .outbox_done(row.id, true, None)
+                .map(|()| Delivery::Delivered)
+        }
+        Ok(Err(error)) => {
+            tracing::warn!(node = %row.node_id, method = %row.method, %error, "the node refused an outbox message");
+            let store = inner.store();
+            let result = store.outbox_done(row.id, false, Some(&error.to_string()));
+            if row.method == method::SEND_MESSAGE
+                && let Some(task_id) = &row.task_id
+            {
+                let _ = store.fail_pending_task(&row.node_id, task_id, &error.message);
+            }
+            result.map(|()| Delivery::Failed)
+        }
+        Err(error) => {
+            let wait = OUTBOX_MIN
+                .saturating_mul(2u32.saturating_pow(row.attempts.min(10)))
+                .min(OUTBOX_MAX);
+            tracing::debug!(node = %row.node_id, %error, ?wait, "outbox message waits");
+            let next = now_ms() + i64::try_from(wait.as_millis()).unwrap_or(i64::MAX);
+            inner
+                .store()
+                .outbox_retry(row.id, next, &error)
+                .map(|()| Delivery::Queued)
+        }
+    };
+    if let Some(task_id) = &row.task_id {
+        let id = format!("{}/{task_id}", row.node_id);
+        inner.changed(&topic::task(&row.node_id, task_id), &id, 0);
+        inner.changed(topic::TASKS, &id, 0);
+    }
+    inner.nodes_changed(&row.node_id);
+    store_result.unwrap_or_else(|error| {
+        tracing::error!(%error, "could not store the outbox state");
+        Delivery::Queued
+    })
+}
+
+/// A JSON-RPC params value for `SendMessage`.
+pub(crate) fn send_message_params(message: &nh_a2a::types::Message) -> Value {
+    json!({"message": message, "configuration": {"returnImmediately": true}})
+}

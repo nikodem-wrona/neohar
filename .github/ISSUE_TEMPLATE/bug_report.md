@@ -25,22 +25,14 @@ Remove tokens, paths and other private data from the text that you paste.
 
 ## Versions
 
-- macOS version (`sw_vers -productVersion`):
-- Mac (Apple Silicon or Intel):
-- neohar version (`nh --version`) or commit (`git rev-parse --short HEAD`):
+- neohar commit (`git rev-parse --short HEAD`) or `nh --version`:
+- Operating system of each device (server, node, CLI):
 - Claude Code version (`claude --version`):
-- Codex version (`codex --version`):
 
-## Output of `nh doctor`
+## Logs
+
+<!-- The lines of `nh server` and `nh node` around the problem. Remove tokens. -->
 
 ```text
 
 ```
-
-## More data (optional)
-
-<!--
-`nh debug bundle` writes a zip with the logs, the doctor, the configuration and the recent
-events. It removes the secrets that it can find, but it can miss one. Read the files before you
-attach the zip.
--->

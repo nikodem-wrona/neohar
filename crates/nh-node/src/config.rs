@@ -1,0 +1,310 @@
+//! `node.toml` (protocol section 3). Slice 1 reads the parts it uses; the rest of the file is
+//! allowed and ignored.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use nh_a2a::types::AgentSkill;
+use serde::Deserialize;
+
+/// The errors of a config file.
+#[derive(Debug, thiserror::Error)]
+pub enum ConfigError {
+    #[error("could not read {path}: {source}")]
+    Read {
+        path: PathBuf,
+        source: std::io::Error,
+    },
+    #[error("{path}: {source}")]
+    Parse {
+        path: PathBuf,
+        source: toml::de::Error,
+    },
+    #[error("{0}")]
+    Invalid(String),
+}
+
+/// `node.toml`.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NodeConfig {
+    /// The node id: the tailnet name of the device (`mac-1`).
+    pub id: String,
+    #[serde(default)]
+    pub description: String,
+    /// Where the A2A server listens: `tailnet:7710` (the tailnet address of the device), or
+    /// `<ip>:<port>`.
+    #[serde(default = "default_listen")]
+    pub listen: String,
+    /// The URL that others use to reach this node; default `http://<id>:7710`.
+    #[serde(default)]
+    pub url: Option<String>,
+    /// What callers send to this node.
+    pub token: String,
+    pub server: ServerLink,
+    /// Tokens of other nodes, for delegation (slice 7).
+    #[serde(default)]
+    pub peers: BTreeMap<String, String>,
+    #[serde(default)]
+    pub skills: Vec<Skill>,
+    #[serde(default)]
+    pub projects: Vec<Project>,
+    #[serde(default)]
+    pub tools: Tools,
+    #[serde(default)]
+    pub profiles: Profiles,
+    #[serde(default)]
+    pub delegation: Delegation,
+    /// Where the CLIs of the harnesses are; default: the name on the `PATH`.
+    #[serde(default)]
+    pub harnesses: Harnesses,
+    /// The folder of `node.db`; default: the data folder of neohar.
+    #[serde(default)]
+    pub data_dir: Option<PathBuf>,
+}
+
+fn default_listen() -> String {
+    "tailnet:7710".into()
+}
+
+/// `[server]` of `node.toml`.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ServerLink {
+    pub url: String,
+    /// What this node sends to the server.
+    pub token: String,
+}
+
+/// `[[skills]]`.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Skill {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub tags: Vec<String>,
+    #[serde(default)]
+    pub examples: Vec<String>,
+}
+
+impl From<&Skill> for AgentSkill {
+    fn from(skill: &Skill) -> Self {
+        Self {
+            id: skill.id.clone(),
+            name: skill.name.clone(),
+            description: skill.description.clone(),
+            tags: skill.tags.clone(),
+            examples: skill.examples.clone(),
+        }
+    }
+}
+
+/// `[[projects]]`: the allowlist of folders.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Project {
+    pub id: String,
+    pub path: PathBuf,
+    #[serde(default)]
+    pub description: String,
+}
+
+/// `[tools]`.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Tools {
+    #[serde(default)]
+    pub extra: Vec<String>,
+}
+
+/// `[profiles]`.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Profiles {
+    #[serde(default = "default_profile")]
+    pub default: String,
+    #[serde(default = "default_allowed")]
+    pub allowed: Vec<String>,
+}
+
+impl Default for Profiles {
+    fn default() -> Self {
+        Self {
+            default: default_profile(),
+            allowed: default_allowed(),
+        }
+    }
+}
+
+fn default_profile() -> String {
+    nh_a2a::ext::profile::EDIT_IN_FOLDER.into()
+}
+
+fn default_allowed() -> Vec<String> {
+    vec![nh_a2a::ext::profile::EDIT_IN_FOLDER.into()]
+}
+
+/// `[delegation]`.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Delegation {
+    #[serde(default = "default_depth")]
+    pub max_depth: u32,
+}
+
+impl Default for Delegation {
+    fn default() -> Self {
+        Self {
+            max_depth: default_depth(),
+        }
+    }
+}
+
+fn default_depth() -> u32 {
+    2
+}
+
+/// `[harnesses]`: the CLI of each harness.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Harnesses {
+    #[serde(default = "default_claude")]
+    pub claude: PathBuf,
+}
+
+impl Default for Harnesses {
+    fn default() -> Self {
+        Self {
+            claude: default_claude(),
+        }
+    }
+}
+
+fn default_claude() -> PathBuf {
+    "claude".into()
+}
+
+impl NodeConfig {
+    /// Reads and checks `node.toml`.
+    pub fn load(path: &Path) -> Result<Self, ConfigError> {
+        let text = std::fs::read_to_string(path).map_err(|source| ConfigError::Read {
+            path: path.to_owned(),
+            source,
+        })?;
+        Self::parse(&text).map_err(|error| match error {
+            ConfigError::Parse { source, .. } => ConfigError::Parse {
+                path: path.to_owned(),
+                source,
+            },
+            other => other,
+        })
+    }
+
+    /// Reads and checks the text of `node.toml`.
+    pub fn parse(text: &str) -> Result<Self, ConfigError> {
+        let config: Self = toml::from_str(text).map_err(|source| ConfigError::Parse {
+            path: PathBuf::from("node.toml"),
+            source,
+        })?;
+        config.check()?;
+        Ok(config)
+    }
+
+    fn check(&self) -> Result<(), ConfigError> {
+        if self.id.is_empty()
+            || !self
+                .id
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '-')
+        {
+            return Err(ConfigError::Invalid(format!(
+                "id {:?}: use letters, digits and '-'",
+                self.id
+            )));
+        }
+        if self.token.len() < 16 {
+            return Err(ConfigError::Invalid(
+                "token: make one with `nh token new`".into(),
+            ));
+        }
+        if !self.profiles.allowed.contains(&self.profiles.default) {
+            return Err(ConfigError::Invalid(format!(
+                "profiles.default {:?} is not in profiles.allowed",
+                self.profiles.default
+            )));
+        }
+        let mut seen = std::collections::BTreeSet::new();
+        for project in &self.projects {
+            if !seen.insert(&project.id) {
+                return Err(ConfigError::Invalid(format!(
+                    "project {:?} is there two times",
+                    project.id
+                )));
+            }
+            if !project.path.is_absolute() {
+                return Err(ConfigError::Invalid(format!(
+                    "project {:?}: the path must be absolute",
+                    project.id
+                )));
+            }
+        }
+        Ok(())
+    }
+
+    /// The URL that others use to reach this node.
+    pub fn url(&self) -> String {
+        self.url
+            .clone()
+            .unwrap_or_else(|| format!("http://{}:7710", self.id))
+            .trim_end_matches('/')
+            .to_owned()
+    }
+
+    pub fn project(&self, id: &str) -> Option<&Project> {
+        self.projects.iter().find(|project| project.id == id)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const GOOD: &str = r#"
+id = "mac-1"
+description = "Main MacBook"
+token = "nh_0123456789abcdef"
+
+[server]
+url = "http://pi:7700"
+token = "nh_fedcba9876543210"
+
+[[projects]]
+id = "neohar"
+path = "/Users/n/neohar"
+description = "This repository"
+"#;
+
+    #[test]
+    fn reads_a_good_file() {
+        let config = NodeConfig::parse(GOOD).unwrap();
+        assert_eq!(config.listen, "tailnet:7710");
+        assert_eq!(config.url(), "http://mac-1:7710");
+        assert_eq!(config.profiles.default, "edit-in-folder");
+        assert_eq!(
+            config.project("neohar").unwrap().path,
+            Path::new("/Users/n/neohar")
+        );
+        assert_eq!(config.harnesses.claude, Path::new("claude"));
+    }
+
+    #[test]
+    fn refuses_bad_files() {
+        assert!(NodeConfig::parse(&GOOD.replace("nh_0123456789abcdef", "short")).is_err());
+        assert!(NodeConfig::parse(&GOOD.replace("/Users/n/neohar", "neohar")).is_err());
+        assert!(NodeConfig::parse(&format!("{GOOD}\nunknown = 1\n")).is_err());
+        assert!(NodeConfig::parse(&GOOD.replace("mac-1", "mac 1")).is_err());
+    }
+}

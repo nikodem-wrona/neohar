@@ -21,7 +21,7 @@ This workspace plans the rebuild of neohar as a personal agent swarm: a node on 
 | 01_decide passed its check | [02_architecture](stages/02_architecture/CONTEXT.md) | Nikodem reads the architecture |
 | 02_architecture passed | [03_protocol](stages/03_protocol/CONTEXT.md) | the walk-through of one task |
 | 03_protocol passed | [04_slices](stages/04_slices/CONTEXT.md) | Nikodem picks slice 1 |
-| 04_slices passed | build slice 1; add a `05_build` stage when the first slice repeats | the slice's demo |
+| 04_slices passed, or the last slice's check passed | [05_build](stages/05_build/CONTEXT.md), the next slice | Nikodem runs the slice's demo |
 | asked for status | `decisions/_index.md`, then `stages/*/output/` and any `check.md` | report what exists |
 
 The pipeline and its rules in one screen: [CONTEXT.md](CONTEXT.md).
