@@ -14,16 +14,15 @@ flowchart LR
     N1["mac-1: nh node"]
     N2["mac-2: nh node"]
     NW["win: nh node (native)"]
-    MA["Mac app (SwiftUI)"]
+    MA["nh tui on any device<br/>(native apps later)"]
   end
-  IP["iPhone app (SwiftUI)<br/>Tailscale on"]
-  APNS["Apple Push (APNs)"]
+  IP["iPhone: ssh to nh tui<br/>Tailscale on"]
 
   S -- "A2A calls" --> NP & N1 & N2 & NW
   NP & N1 & N2 & NW -- "A2A push: events with seq" --> S
   N1 -- "A2A delegation" --> NW
-  MA & IP -- "app API (WebSocket)" --> S
-  S -- "question, done" --> APNS --> IP & MA
+  MA -- "app API (WebSocket)" --> S
+  IP -- "ssh" --> MA
 ```
 
 ## Components
@@ -40,7 +39,9 @@ flowchart LR
 - `gemini`: the Antigravity CLI, `agy -p --output-format stream-json --conversation <id> --mode <from profile>`, on the Google subscription. If `agy` cannot load the node's MCP tools, the adapter uses `--json-schema` so each turn ends as `done` or `question`; delegation and messages then are not open to Gemini agents until MCP works.
 The adapter maps the CLI's JSON events to `progress`, `question` (from the `ask_question` tool), `done` (final message, changed files, usage) and `failed`.
 
-**Apps (SwiftUI, [D10](../../../decisions/D10-native-apps.md)).** One Swift package for macOS and iOS. A Rust crate `nh-client` (exposed with UniFFI) holds the app API types and the connection, so the protocol has one home. The apps talk only to the server, never to a node. Screens: nodes (online, busy, harnesses), tasks (by node and by state), a task (progress, questions, result, children), new task, answer.
+**Terminal UI first ([D11](../../../decisions/D11-terminal-ui-first.md)).** `nh tui` (Rust, ratatui) is the first control surface: the same screens as below, in a terminal, on any device; on the iPhone through ssh over the tailnet. It rings the bell and, on macOS, shows a native notification when a question comes. The native apps come after a working product.
+
+**Apps later (SwiftUI, [D10](../../../decisions/D10-native-apps.md)).** One Swift package for macOS and iOS. A Rust crate `nh-client` (exposed with UniFFI) holds the app API types and the connection, so the protocol has one home. The apps talk only to the server, never to a node. Screens: nodes (online, busy, harnesses), tasks (by node and by state), a task (progress, questions, result, children), new task, answer.
 
 **App API.** Not A2A: the apps need lists, subscriptions and the replica, which A2A does not have. JSON-RPC over one WebSocket to the server, with `subscribe` for live changes. Creating a task in an app becomes an A2A `SendMessage` from the server to the node.
 
@@ -82,10 +83,10 @@ The public card holds name, description, skills and harnesses. Project paths and
 | `nh-runner` | the runner trait and the `claude` and `codex` adapters | yes |
 | `nh-node` | A2A server, task lifecycle, MCP tool server, push to the server, recovery on start | yes |
 | `nh-server` | registry, replica sync, outbox, app API, APNs | yes |
-| `nh-client` | app API types and client, UniFFI bindings for Swift | yes |
+| `nh-client` | app API types and client, used by the CLI and `nh tui`; UniFFI bindings for Swift later | yes |
 | `nh-redact` | secret redaction (kept from the old code) | no |
-| `nh` | the binary: `server`, `node`, CLI commands | yes |
-| `apps/apple/` | the SwiftUI package and the Mac and iPhone targets | - |
+| `nh` | the binary: `server`, `node`, `tui`, CLI commands | yes |
+| `apps/apple/` | later: the SwiftUI package and the Mac and iPhone targets | - |
 
 ## State
 
@@ -114,7 +115,7 @@ Only the server's own tables need a backup (nightly copy of the SQLite file to `
 
 ## Flows
 
-**A task.** (1) Nikodem picks `win` and a folder in the iPhone app and writes the prompt. (2) The server writes an outbox row and sends A2A `SendMessage` to `win` with a new `message_id` and itself as push target. (3) `win` checks the folder against its allowlist, writes the task as `SUBMITTED`, answers with the task, starts the runner, sets `WORKING`. (4) Each progress event goes to the log and to the server as a push with its `seq`; the server updates the replica and the apps' subscriptions. (5) At the end the node writes the result as an artifact (summary, changed files) and sets `COMPLETED`; the server sends an APNs notification.
+**A task.** (1) Nikodem picks `win` and a project in `nh tui` and writes the prompt. (2) The server writes an outbox row and sends A2A `SendMessage` to `win` with a new `message_id` and itself as push target. (3) `win` checks the folder against its allowlist, writes the task as `SUBMITTED`, answers with the task, starts the runner, sets `WORKING`. (4) Each progress event goes to the log and to the server as a push with its `seq`; the server updates the replica and the apps' subscriptions. (5) At the end the node writes the result as an artifact (summary, changed files) and sets `COMPLETED`; the server tells every open client (and, with the native apps, sends an APNs notification).
 
 **A question** ([D05](../../../decisions/D05-runner-abstraction.md)). The agent calls `ask_question`; the node sets `INPUT_REQUIRED` and the agent ends its turn. The push reaches the server, which notifies both apps. Nikodem answers in either app; the server records the answer as `queued` and sends `SendMessage(task_id, answer)`; the node resumes the harness session and sets `WORKING`; the server marks the answer `delivered`. An answer from the second app for the same question gets "already answered".
 

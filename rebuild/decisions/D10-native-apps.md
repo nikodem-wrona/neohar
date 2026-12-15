@@ -23,5 +23,8 @@ SwiftUI with a shared Rust client crate, if the phone is an iPhone. If it is And
 ## Decision
 SwiftUI for macOS and iOS, one shared Swift package, with a Rust client crate exposed through UniFFI. Nikodem, 2026-12-14 (the phone is an iPhone).
 
+## Later
+Deferred on 2026-12-15 by [D11](D11-terminal-ui-first.md): a terminal UI comes first, and the native apps come after a working product. The choice of SwiftUI stays.
+
 ## Consequences
 Stage 02 names the client crate and the app targets. The server sends push notifications through APNs to the iPhone and the Mac, which replaces the Web Push of the old app. The apps build with Xcode on a MacBook; CI for them needs a macOS runner.

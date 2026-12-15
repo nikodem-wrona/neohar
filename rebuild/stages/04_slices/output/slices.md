@@ -2,7 +2,7 @@
 
 Status: draft (stage 04), for Nikodem to pick slice 1. Built on the approved [architecture](../../02_architecture/output/architecture.md) and [protocol](../../03_protocol/output/protocol.md). Each slice runs end to end on real devices and is useful on its own. Sizes: S about a day, M a few days, L about a week of agent work with reviews.
 
-The order puts daily use first: one task on one Mac, then questions, then more devices, then the apps, then agents working with each other.
+The order puts daily use first: one task on one Mac, then questions, then the terminal UI, then more devices, then agents working with each other. The native apps come after that ([D11](../../../decisions/D11-terminal-ui-first.md)).
 
 ## 1. One task, end to end (L)
 
@@ -31,7 +31,17 @@ The order puts daily use first: one task on one Mac, then questions, then more d
 
 **Demo.** A task told to ask which of two names to use asks, waits while the CLI is closed, and continues after `nh task answer`. Kill the node while it waits; after a restart the question is still open and the answer still works.
 
-## 3. Codex, a second Mac and recovery (M)
+## 3. The terminal UI (M)
+
+**Goal.** One screen for the swarm, in a terminal, on any device ([D11](../../../decisions/D11-terminal-ui-first.md)).
+
+**Adds.** `nh tui` (ratatui) on `nh-client`: nodes, tasks (by node and state), task detail (progress, question, result, changed files), new task, answer, cancel, retry. Live updates through `subscribe`. The terminal bell and, on macOS, a native notification for a new question or an ended task.
+
+**Devices.** `mac-1`, and the iPhone through an ssh client over the tailnet.
+
+**Demo.** Send a task to `mac-1` from `nh tui`, answer its question from the iPhone through ssh, read the result.
+
+## 4. Codex, a second Mac and recovery (M)
 
 **Goal.** Two nodes and two harnesses, with the recovery of [D09](../../../decisions/D09-sync-and-recovery.md) proven.
 
@@ -41,7 +51,7 @@ The order puts daily use first: one task on one Mac, then questions, then more d
 
 **Demo.** Recovery tests that run in CI with two nodes on one machine, plus the same by hand on real devices: kill the server; close the lid of `mac-2` with a task queued for it; drop a push on purpose. After each, the replica equals the nodes' logs and every queued task runs once.
 
-## 4. Windows and the Pi as nodes, and backups (M)
+## 5. Windows and the Pi as nodes, and backups (M)
 
 **Goal.** All four devices in the swarm.
 
@@ -51,47 +61,27 @@ The order puts daily use first: one task on one Mac, then questions, then more d
 
 **Demo.** `nh task new --node win ...` and `--node pi ...` work like on the Macs; `nh nodes` shows four nodes with their harnesses. Restore the server on a fresh SD card from last night's backup and watch the replica rebuild from the nodes.
 
-## 5. The Mac app (L)
-
-**Goal.** Everything of slices 1 to 4 from a native window instead of the CLI.
-
-**Adds.** `nh-client` (app-API types and connection) with UniFFI bindings; `apps/apple/` with the shared Swift package and the macOS target ([D10](../../../decisions/D10-native-apps.md)). Screens: nodes, tasks (by node and state), task detail (progress, question, result, changed files), new task, answer. Native notifications on the Mac from the open app.
-
-**Devices.** `mac-1` (app), all nodes.
-
-**Demo.** Send a task to `win` from the Mac app, answer its question from a notification, read the result.
-
-## 6. The iPhone app and push (M)
-
-**Goal.** Control the swarm from the phone, also when the app is closed.
-
-**Adds.** The iOS target of the Swift package; `push.register`; APNs from the server for questions, ended tasks and nodes offline for long with queued work; the iPhone joins the tailnet.
-
-**Devices.** `phone`, `pi`, any node.
-
-**Demo.** The *Done looks like* of [vision.md](../../../_shared/vision.md), first half: from the phone, send a task to `win`, close the app, get the push for its question, answer, later read the result.
-
-## 7. Node cards and discovery (M)
+## 6. Node cards and discovery (M)
 
 **Goal.** Each node says what it is and what it can do; Nikodem and agents can read it.
 
-**Adds.** The full `node.toml` (description, skills, projects, profiles, extra tools); detection of harnesses, tools and hardware; the public and extended cards with the `neohar` extensions; card push and the server registry; `find_nodes` and `get_node_card` MCP tools; a node page in both apps.
+**Adds.** The full `node.toml` (description, skills, projects, profiles, extra tools); detection of harnesses, tools and hardware; the public and extended cards with the `neohar` extensions; card push and the server registry; `find_nodes` and `get_node_card` MCP tools; a node page in `nh tui`.
 
 **Devices.** all.
 
 **Demo.** Ask an agent on `mac-1` "Which of my machines can build the Unity game, and with which tools?" and get the answer from the cards.
 
-## 8. Delegation and agent messages (L)
+## 7. Delegation and agent messages (L)
 
 **Goal.** Agents work with each other.
 
-**Adds.** `delegate_task`, `ask_node`, `send_message`; `waiting_for_child`; the fast and sure paths of a child result; the inbox of a task; `max_depth`; the parent and children of a task in both apps.
+**Adds.** `delegate_task`, `ask_node`, `send_message`; `waiting_for_child`; the fast and sure paths of a child result; the inbox of a task; `max_depth`; the parent and children of a task in `nh tui`.
 
 **Devices.** all.
 
 **Demo.** The *Done looks like* of [vision.md](../../../_shared/vision.md), second half: an agent on `mac-1` delegates a sub-task to `pi` and uses its answer, also when `mac-1` sleeps while `pi` works.
 
-## 9. Gemini (M)
+## 8. Gemini (M)
 
 **Goal.** The third harness on the Google subscription.
 
@@ -101,7 +91,29 @@ The order puts daily use first: one task on one Mac, then questions, then more d
 
 **Demo.** The same task as slice 2 with `--harness gemini`.
 
-## Optional, after slice 9
+## Later, when the product works: the native apps ([D10](../../../decisions/D10-native-apps.md), [D11](../../../decisions/D11-terminal-ui-first.md))
+
+### The Mac app (L)
+
+**Goal.** Everything of the terminal UI in a native window.
+
+**Adds.** `nh-client` (app-API types and connection) with UniFFI bindings; `apps/apple/` with the shared Swift package and the macOS target ([D10](../../../decisions/D10-native-apps.md)). Screens: nodes, tasks (by node and state), task detail (progress, question, result, changed files), new task, answer. Native notifications on the Mac from the open app.
+
+**Devices.** `mac-1` (app), all nodes.
+
+**Demo.** Send a task to `win` from the Mac app, answer its question from a notification, read the result.
+
+### The iPhone app and push (M)
+
+**Goal.** Control the swarm from the phone, also when the app is closed.
+
+**Adds.** The iOS target of the Swift package; `push.register`; APNs from the server for questions, ended tasks and nodes offline for long with queued work; the iPhone joins the tailnet.
+
+**Devices.** `phone`, `pi`, any node.
+
+**Demo.** The *Done looks like* of [vision.md](../../../_shared/vision.md), first half: from the phone, send a task to `win`, close the app, get the push for its question, answer, later read the result.
+
+## Optional
 
 - Enrollment codes instead of tokens copied by hand ([D07](../../../decisions/D07-auth.md)).
 - Edit `node.toml` from an app (the change goes to the node, which owns the card).

@@ -281,11 +281,11 @@ JSON-RPC 2.0 over `ws://pi:7700/app`; the first frame is `{"method": "hello", "p
 | `tasks.cancel` | `{node, taskId}` | `{delivery}` |
 | `tasks.retry` | `{node, taskId, text?}` | `{delivery}` |
 | `subscribe` | `{topics: ["nodes", "tasks", "task:<node>/<taskId>"]}` | `ok` |
-| `push.register` | `{apnsToken, platform: "ios" \| "macos"}` | `ok` |
+| `push.register` | `{apnsToken, platform: "ios" \| "macos"}` | `ok`. Later, with the native apps ([D11](../../../decisions/D11-terminal-ui-first.md)) |
 
 Server notifications: `{"method": "changed", "params": {"topic", "id", "version"}}`. The app then reads what changed; the server sends no partial state. Each `tasks.*` write carries a client `requestId`; a repeat returns the first answer.
 
-**APNs** goes to every registered device for: a new question, a task that ended (`COMPLETED`, `FAILED`, `REJECTED`), and a node that stayed offline with tasks in the outbox for more than one hour.
+**APNs** (with the native apps, [D11](../../../decisions/D11-terminal-ui-first.md)) goes to every registered device for: a new question, a task that ended (`COMPLETED`, `FAILED`, `REJECTED`), and a node that stayed offline with tasks in the outbox for more than one hour.
 
 ## 12. Error codes (ours)
 
