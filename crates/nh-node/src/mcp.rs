@@ -37,6 +37,33 @@ pub fn tools() -> Value {
             "name": "get_node_card",
             "description": "Read the full card of one node: its skills, projects, tools with versions, hardware (OS, CPU, memory, GPU) and permission profiles.",
             "inputSchema": {"type": "object", "properties": {"node": {"type": "string"}}, "required": ["node"]}
+        },
+        {
+            "name": "delegate_task",
+            "description": "Give a sub-task to an agent on another node (or this one). Use find_nodes and get_node_card first to choose the node and a project id from its card. After this call, end your turn: the result of the sub-task comes as your next prompt.",
+            "inputSchema": {"type": "object", "properties": {
+                "node": {"type": "string"},
+                "prompt": {"type": "string"},
+                "project": {"type": "string"},
+                "harness": {"type": "string", "enum": ["claude", "codex", "any"]},
+                "profile": {"type": "string", "enum": ["read-only", "edit-in-folder", "full"]}
+            }, "required": ["node", "prompt", "project"]}
+        },
+        {
+            "name": "ask_node",
+            "description": "Ask an agent on another node a question about that machine or its projects. It can read but not change anything. After this call, end your turn: the answer comes as your next prompt.",
+            "inputSchema": {"type": "object", "properties": {
+                "node": {"type": "string"},
+                "question": {"type": "string"}
+            }, "required": ["node", "question"]}
+        },
+        {
+            "name": "send_message",
+            "description": "Send a short message to another running task, given as <node>/<taskId>. The other agent reads it when its next turn starts.",
+            "inputSchema": {"type": "object", "properties": {
+                "task": {"type": "string"},
+                "text": {"type": "string"}
+            }, "required": ["task", "text"]}
         }
     ])
 }

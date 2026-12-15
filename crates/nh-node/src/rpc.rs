@@ -86,7 +86,32 @@ fn task_value(task: &Task) -> Result<Value, RpcError> {
 /// task.
 async fn send_message(inner: &Arc<Inner>, request: SendMessageRequest) -> Result<Value, RpcError> {
     let message = request.message;
+    let configuration = request.configuration;
     if let Some(task_id) = message.task_id.clone() {
+        // Agent messages and child results never wait for a turn (protocol sections 7, 9).
+        match message.meta_str(key::KIND) {
+            Some(nh_a2a::ext::kind::AGENT_MESSAGE) => {
+                crate::delegate::receive_agent_message(inner, &task_id, &message)
+                    .map_err(|error| RpcError::new(code::TASK_NOT_FOUND, error))?;
+                return current_task(inner, &task_id);
+            }
+            Some(nh_a2a::ext::kind::CHILD_RESULT) => {
+                if inner
+                    .store()
+                    .seen_message(&message.message_id)
+                    .map_err(internal)?
+                    .is_none()
+                {
+                    inner
+                        .store()
+                        .mark_seen(&message.message_id, &task_id)
+                        .map_err(internal)?;
+                    crate::delegate::receive_child_result(inner, &message);
+                }
+                return current_task(inner, &task_id);
+            }
+            _ => {}
+        }
         // The turn that asked the question can still be ending: wait for it a little.
         for _ in 0..300 {
             if !inner.running().contains_key(&task_id) {
@@ -189,11 +214,16 @@ async fn send_message(inner: &Arc<Inner>, request: SendMessageRequest) -> Result
         profile: profile.clone(),
         origin,
         created_at: nh_a2a::now(),
+        parent_task_id: message.meta_str(key::PARENT_TASK_ID).map(str::to_owned),
+        depth: u32::try_from(depth).unwrap_or(u32::MAX),
     };
     // A read-only task with no project runs in the home folder and may read every project.
     let folder = project
         .map(|project| project.path.to_string_lossy().into_owned())
         .or_else(|| std::env::home_dir().map(|home| home.to_string_lossy().into_owned()));
+    let push_config = configuration
+        .and_then(|configuration| configuration.task_push_notification_config)
+        .and_then(|config| Some((config.url, config.token?)));
     let (mut task, _) = inner
         .store()
         .create_task(NewTask {
@@ -204,6 +234,12 @@ async fn send_message(inner: &Arc<Inner>, request: SendMessageRequest) -> Result
             folder,
         })
         .map_err(internal)?;
+    if let Some((url, token)) = push_config {
+        inner
+            .store()
+            .set_push_config(&task_id, &url, &token)
+            .map_err(internal)?;
+    }
     inner.push_wake.notify_one();
 
     if let Some((why, text)) = refusal {
@@ -339,10 +375,21 @@ fn to_task(inner: &Arc<Inner>, task_id: &str, message: Message) -> Result<Value,
         );
     } else {
         return Err(RpcError::new(
-            code::UNSUPPORTED_OPERATION,
-            "messages between agents come with slice 7",
+            code::INVALID_PARAMS,
+            "a message to a task needs neohar.questionId, neohar.retry or neohar.kind",
         ));
     }
+    let task = inner
+        .store()
+        .task(task_id)
+        .map_err(internal)?
+        .map(|stored| stored.task)
+        .ok_or_else(|| RpcError::new(code::TASK_NOT_FOUND, "no such task"))?;
+    task_value(&task)
+}
+
+/// The task as the node has it now, as the answer of `SendMessage`.
+fn current_task(inner: &Arc<Inner>, task_id: &str) -> Result<Value, RpcError> {
     let task = inner
         .store()
         .task(task_id)

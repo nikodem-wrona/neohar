@@ -137,6 +137,12 @@ pub struct TaskDetail {
     /// The open question, when the task waits for a person.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub question: Option<crate::ext::Question>,
+    /// `<node>/<taskId>` of the task that delegated this one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<String>,
+    /// The tasks that this task delegated, oldest first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub children: Vec<TaskRow>,
 }
 
 /// The params of `tasks.answer`.

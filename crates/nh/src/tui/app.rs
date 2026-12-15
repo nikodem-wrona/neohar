@@ -569,6 +569,8 @@ pub mod tests {
             prompt: "Paint the button".into(),
             version: 3,
             question,
+            parent: None,
+            children: Vec::new(),
         }
     }
 

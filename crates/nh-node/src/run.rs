@@ -23,6 +23,9 @@ pub(crate) const TOOLS: &[&str] = &[
     "ask_question",
     "find_nodes",
     "get_node_card",
+    "delegate_task",
+    "ask_node",
+    "send_message",
 ];
 
 /// What one turn runs.
@@ -55,6 +58,8 @@ pub(crate) fn start(inner: Arc<Inner>, task_id: String, turn: Turn) -> bool {
         inner.tokens().remove(&task_id);
         inner.running().remove(&task_id);
         inner.update_awake();
+        // A child result that came during the turn resumes the task now.
+        crate::delegate::resume_if_ready(&inner, &task_id);
     });
     true
 }
@@ -76,6 +81,11 @@ const LIMIT_WAIT_MAX: jiff::SignedDuration = jiff::SignedDuration::from_hours(24
 /// a "continue" prompt, or goes to `FAILED` / `node_restart` when it has no session; a task at
 /// a usage limit waits for its time. `INPUT_REQUIRED` stays.
 pub(crate) fn recover(inner: &Arc<Inner>) -> Result<(), nh_store::Error> {
+    // A result of a delegation that came before the stop resumes its parent now.
+    let waiting = inner.store().tasks_in(&[TaskState::InputRequired])?;
+    for task_id in waiting {
+        crate::delegate::resume_if_ready(inner, &task_id);
+    }
     let ids = inner
         .store()
         .tasks_in(&[TaskState::Submitted, TaskState::Working])?;
@@ -274,9 +284,15 @@ async fn run(
 
     let before = Snapshot::take(&folder).await;
     let (events_tx, mut events) = mpsc::unbounded_channel();
+    // A resumed agent reads the messages that other agents sent while it waited.
+    let prompt = if turn.resume {
+        turn.prompt + &crate::delegate::inbox_text(inner, task_id)
+    } else {
+        turn.prompt
+    };
     let request = RunRequest {
         task_id: task_id.to_owned(),
-        prompt: turn.prompt,
+        prompt,
         folder: folder.clone(),
         profile: stored.info.profile.clone(),
         resume,
@@ -316,6 +332,12 @@ async fn run(
             if state != Some(TaskState::Working) {
                 // The agent asked a question and ended its turn: the task waits for a person.
                 tracing::info!(%task_id, ?state, "turn ended");
+                return Ok(());
+            }
+            if let Some(child) = crate::delegate::open_child(inner, task_id) {
+                // The agent delegated and ended its turn: the task waits for the result.
+                tracing::info!(%task_id, %child, "the task waits for a delegated task");
+                while_working(inner, task_id, crate::delegate::waiting_status(&child))?;
                 return Ok(());
             }
             let changed = Snapshot::take(&folder).await.changes_since(&before);

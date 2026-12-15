@@ -184,11 +184,28 @@ pub fn detail_lines(detail: &TaskDetail) -> Vec<Line<'static>> {
             row.harness,
             time(&row.created_at)
         )),
-        Line::raw(""),
-        Line::styled("Prompt", Style::new().bold()),
     ];
+    if let Some(parent) = &detail.parent {
+        lines.push(Line::raw(format!("delegated by {parent}")));
+    }
+    lines.push(Line::raw(""));
+    lines.push(Line::styled("Prompt", Style::new().bold()));
     for text in detail.prompt.lines() {
         lines.push(Line::raw(format!("  {text}")));
+    }
+    if !detail.children.is_empty() {
+        lines.push(Line::raw(""));
+        lines.push(Line::styled("Delegated tasks", Style::new().bold()));
+        for child in &detail.children {
+            lines.push(Line::from(vec![
+                Span::raw("  "),
+                Span::styled(
+                    format!("{:<15}", child.state.short()),
+                    Style::new().fg(state_color(child.state)),
+                ),
+                Span::raw(format!("{}/{}  {}", child.node, child.task_id, child.title)),
+            ]));
+        }
     }
     if !detail.task.history.is_empty() {
         lines.push(Line::raw(""));
@@ -459,6 +476,24 @@ mod tests {
         }
         assert_eq!(app.on_key(key(KeyCode::Esc)), None);
         assert!(app.card.is_none());
+    }
+
+    #[test]
+    fn draws_the_parent_and_the_children_of_a_task() {
+        let mut app = App::new("ws://pi:7700/app".into());
+        let mut parent = detail(row("mac-1", "p", TaskState::InputRequired), None);
+        parent.parent = Some("mac-2/g".into());
+        parent.children = vec![row("pi", "c", TaskState::Working)];
+        app.detail = Some(parent);
+        let text = screen(&app);
+        for needle in [
+            "delegated by mac-2/g",
+            "Delegated tasks",
+            "WORKING",
+            "pi/c  Task c",
+        ] {
+            assert!(text.contains(needle), "no {needle:?} in:\n{text}");
+        }
     }
 
     #[test]

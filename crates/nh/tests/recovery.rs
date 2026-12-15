@@ -14,7 +14,7 @@ mod common;
 
 use std::time::Duration;
 
-use common::Setup;
+use common::{Setup, reference, wait_state};
 
 /// A fake `claude`: each run adds a line to `.runs` in its folder. A "slow" task sleeps on its
 /// first run, the time to kill the node; a resumed run ends at once.
@@ -30,24 +30,6 @@ case "$*" in
 esac
 echo '{"type":"result","subtype":"success","is_error":false,"result":"Done.","num_turns":1}'
 "#;
-
-/// The reference `<node>/<taskId>` in the output of `nh task new --detach`.
-fn reference(output: &str) -> String {
-    output.split_whitespace().next().unwrap().to_owned()
-}
-
-/// Waits until `nh task show` gives a line with `state`.
-async fn wait_state(setup: &Setup, task: &str, state: &str) -> String {
-    let mut text = String::new();
-    for _ in 0..150 {
-        text = setup.run(&["task", "show", task]).await;
-        if text.contains(state) {
-            return text;
-        }
-        tokio::time::sleep(Duration::from_millis(200)).await;
-    }
-    panic!("{task} never reached {state}:\n{text}");
-}
 
 fn runs(setup: &Setup, project: &str) -> Vec<String> {
     std::fs::read_to_string(setup.dir.path().join(project).join(".runs"))

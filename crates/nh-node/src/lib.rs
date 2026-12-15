@@ -8,6 +8,7 @@ mod awake;
 mod backup;
 mod card;
 pub mod config;
+mod delegate;
 mod detect;
 mod local;
 pub mod mcp;
@@ -79,6 +80,9 @@ pub(crate) struct Inner {
     pub(crate) pushed_card: Mutex<String>,
     /// The last answers of the registry of the server, by request, for when it is down.
     pub(crate) registry_cache: Mutex<HashMap<String, serde_json::Value>>,
+    /// The pushed events, for the fast path to the node of a parent task.
+    pub(crate) forward: tokio::sync::mpsc::UnboundedSender<nh_a2a::ext::LoggedEvent>,
+    forward_rx: Mutex<Option<tokio::sync::mpsc::UnboundedReceiver<nh_a2a::ext::LoggedEvent>>>,
 }
 
 impl Inner {
@@ -208,6 +212,7 @@ impl Node {
                 ),
             }
         }
+        let (forward, forward_rx) = tokio::sync::mpsc::unbounded_channel();
         let node = Self {
             inner: Arc::new(Inner {
                 config,
@@ -232,6 +237,8 @@ impl Node {
                 }),
                 pushed_card: Mutex::new(String::new()),
                 registry_cache: Mutex::new(HashMap::new()),
+                forward,
+                forward_rx: Mutex::new(Some(forward_rx)),
             }),
         };
         Ok(node)
@@ -241,6 +248,7 @@ impl Node {
     pub fn router(&self) -> Router {
         Router::new()
             .route("/a2a", post(rpc::handle))
+            .route("/push", post(delegate::push))
             .route("/.well-known/agent-card.json", get(card_handler))
             .route(
                 "/backup/server",
@@ -273,6 +281,15 @@ impl Node {
         });
         tokio::spawn(push::run(self.inner.clone()));
         tokio::spawn(push::cards(self.inner.clone()));
+        let forward_rx = self
+            .inner
+            .forward_rx
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take();
+        if let Some(events) = forward_rx {
+            tokio::spawn(delegate::forward(self.inner.clone(), events));
+        }
         run::recover(&self.inner)?;
         axum::serve(listener, self.router()).await?;
         Ok(())

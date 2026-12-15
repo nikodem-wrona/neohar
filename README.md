@@ -102,6 +102,14 @@ You need [Tailscale](https://tailscale.com) on each device, and Claude Code or C
 
 6. Start `nh server` on the Pi and `nh node` on the Mac. `nh nodes` shows `mac-1 online`.
 7. For a second Mac, the Windows PC or a node on the Pi, add a `[[nodes]]` entry with its own tokens to `server.toml` and write its `node.toml` the same way. On Windows the files are in `%APPDATA%\neohar` and the data in `%LOCALAPPDATA%\neohar`; use single quotes for Windows paths in TOML (`path = 'C:\dev\game'`).
+
+   Let agents give work to each other: in the `node.toml` of each node, put the tokens of the nodes that it may call. An agent then uses `delegate_task`, `ask_node` and `send_message`, and gets the result of a sub-task as its next prompt, also when its own device slept in the meantime. `[delegation] max_depth` (default 2) limits a chain of delegations.
+
+   ```toml
+   [peers]
+   pi = "nh_..."           # the token of pi (its `token` in its node.toml)
+   win = "nh_..."
+   ```
 8. Start each part with the session and again after a crash: `nh service install server` on the Pi, `nh service install node` on each node. This writes a launchd agent (macOS), a systemd user service (Linux) or a scheduled task at log-on (Windows). `nh service print node` shows the file first; `nh service uninstall node` removes it. On the Pi, also run `sudo loginctl enable-linger $USER`, so the services run without a log-in.
 9. Back up the server to a Mac: add this to `server.toml`. Each day the server sends its own tables (the nodes, the outbox, the answers) to `mac-1`, which keeps the newest seven in `backups/` of its data folder.
 
@@ -138,7 +146,7 @@ The data is in `~/.local/share/neohar` on Linux and `~/Library/Application Suppo
 
 ## What comes next
 
-Node cards (slice 6), and agents that delegate to each other (slice 7). See [the slices](rebuild/stages/04_slices/output/slices.md).
+Gemini as a third harness (slice 8), then the native apps. See [the slices](rebuild/stages/04_slices/output/slices.md).
 
 ## Contributing
 

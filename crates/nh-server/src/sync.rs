@@ -125,9 +125,52 @@ fn apply(inner: &Inner, node: &str, logged: &LoggedEvent) -> Result<Applied, nh_
         };
         if state_changed {
             inner.nodes_changed(node);
+            queue_child_results(inner, node, task_id);
         }
     }
     Ok(applied)
+}
+
+/// The sure path of a child result (protocol section 9): when the replica shows a child that
+/// ended and a parent that waits for it, the result goes to the node of the parent through the
+/// outbox. The `messageId` comes from the child, so the outbox and the node keep one copy.
+pub(crate) fn queue_child_results(inner: &Inner, node: &str, task_id: &str) {
+    let due = match inner.store().child_results_due(node, task_id) {
+        Ok(due) => due,
+        Err(error) => {
+            tracing::error!(%node, %task_id, %error, "could not read the child results");
+            return;
+        }
+    };
+    for result in due {
+        let mut message = nh_a2a::types::Message::text(nh_a2a::types::Role::Agent, &result.text);
+        message.message_id = format!("child-result-{}", result.child.replace('/', "-"));
+        message.task_id = Some(result.parent_task.clone());
+        message
+            .metadata
+            .insert(key::KIND.into(), json!(nh_a2a::ext::kind::CHILD_RESULT));
+        message
+            .metadata
+            .insert(key::CHILD_TASK_ID.into(), json!(result.child));
+        message
+            .metadata
+            .insert(key::CHILD_STATE.into(), json!(result.state.short()));
+        let added = inner.store().outbox_add(
+            &message.message_id,
+            &result.parent_node,
+            Some(&result.parent_task),
+            method::SEND_MESSAGE,
+            &send_message_params(&message),
+        );
+        match added {
+            Ok(()) => {
+                tracing::info!(parent = %format!("{}/{}", result.parent_node, result.parent_task),
+                    child = %result.child, "queued a child result");
+                inner.outbox_wake.notify_one();
+            }
+            Err(error) => tracing::error!(%error, "could not queue a child result"),
+        }
+    }
 }
 
 /// A sign of life from a node: when it was offline, pull its events and send its outbox.
@@ -267,6 +310,7 @@ async fn resync(inner: &Inner, node: &str) -> Result<(), String> {
                 .store()
                 .resync_task(node, task, &info)
                 .map_err(|e| e.to_string())?;
+            queue_child_results(inner, node, &task.id);
             inner.changed(
                 &topic::task(node, &task.id),
                 &format!("{node}/{}", task.id),

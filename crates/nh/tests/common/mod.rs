@@ -105,6 +105,7 @@ call_token = "{NODE_TOKEN}"
                     r#"id = "{id}"
 description = "test node"
 listen = "127.0.0.1:{node_port}"
+url = "http://127.0.0.1:{node_port}"
 token = "{NODE_TOKEN}"
 data_dir = "{data}"
 {node_extra}
@@ -173,7 +174,11 @@ claude = "{claude}"
             .args(args)
             .env("NEOHAR_CONFIG_DIR", self.dir.path().join("config"))
             .env("NEOHAR_DATA_DIR", self.dir.path().join("data"))
-            .env("RUST_LOG", "info")
+            // `NH_TEST_LOG` sets the log level of the processes, for example `nh_server=debug`.
+            .env(
+                "RUST_LOG",
+                std::env::var("NH_TEST_LOG").unwrap_or_else(|_| "info".into()),
+            )
             .stdin(Stdio::null())
             .kill_on_drop(true);
         command
@@ -254,4 +259,22 @@ impl Setup {
     pub fn project(&self) -> PathBuf {
         self.dir.path().join("neohar")
     }
+}
+
+/// The reference `<node>/<taskId>` in the output of `nh task new --detach`.
+pub fn reference(output: &str) -> String {
+    output.split_whitespace().next().unwrap().to_owned()
+}
+
+/// Waits until `nh task show` gives a line with `state`.
+pub async fn wait_state(setup: &Setup, task: &str, state: &str) -> String {
+    let mut text = String::new();
+    for _ in 0..150 {
+        text = setup.run(&["task", "show", task]).await;
+        if text.contains(state) {
+            return text;
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+    panic!("{task} never reached {state}:\n{text}");
 }

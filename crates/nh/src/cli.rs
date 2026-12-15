@@ -488,6 +488,9 @@ impl Printer {
                 row.project.as_deref().unwrap_or("-"),
                 row.harness
             );
+            if let Some(parent) = &detail.parent {
+                println!("          delegated by {parent}");
+            }
             if self.from_start && row.state != TaskState::Submitted {
                 println!(
                     "{}  {}",
@@ -509,6 +512,15 @@ impl Printer {
         if self.state != Some(row.state) {
             println!("{}  {}", time(&row.updated_at), row.state.short());
             self.state = Some(row.state);
+            for child in &detail.children {
+                println!(
+                    "          child {}/{}  {}  {}",
+                    child.node,
+                    child.task_id,
+                    child.state.short(),
+                    child.title
+                );
+            }
         }
         for message in detail.task.history.iter().skip(self.history) {
             println!("{}", message_line(message));

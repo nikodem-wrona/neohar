@@ -208,12 +208,23 @@ async fn call(
                 return Err(RpcError::new(code::TASK_NOT_FOUND, "no such task"));
             };
             let question = Question::from_status(&task.status);
+            let (parent, children) = {
+                let store = inner.store();
+                (
+                    store.parent_of(&row.node, &row.task_id).map_err(internal)?,
+                    store
+                        .children_of(&row.node, &row.task_id)
+                        .map_err(internal)?,
+                )
+            };
             to_value(&TaskDetail {
                 row,
                 prompt,
                 task,
                 version,
                 question,
+                parent,
+                children,
             })
         }
         method::TASKS_CREATE => create(inner, app, parse(params)?).await,
@@ -287,6 +298,8 @@ async fn create(inner: &Arc<Inner>, app: &str, create: CreateTask) -> Result<Val
         profile: create.profile.clone().unwrap_or_default(),
         origin: None,
         created_at: nh_a2a::now(),
+        parent_task_id: None,
+        depth: 0,
     };
     {
         let store = inner.store();

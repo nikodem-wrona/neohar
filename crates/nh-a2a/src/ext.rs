@@ -51,7 +51,31 @@ pub mod key {
     pub const RETRY: &str = "neohar.retry";
     /// `status.message.metadata` of a `usage_limit`: when the node resumes the task.
     pub const UNTIL: &str = "neohar.until";
+    /// `message.metadata` of a delegation: `<node>/<taskId>` of the parent task.
+    pub const PARENT_TASK_ID: &str = "neohar.parentTaskId";
+    /// `message.metadata` of a message to a task that exists: `agent_message` or
+    /// `child_result` (see [`super::kind`]).
+    pub const KIND: &str = "neohar.kind";
+    /// `message.metadata` of an agent message: `<node>/<taskId>` of the sender.
+    pub const FROM: &str = "neohar.from";
+    /// `status.message.metadata` of `waiting_for_child`, and `message.metadata` of a child
+    /// result: `<node>/<taskId>` of the child.
+    pub const CHILD_TASK_ID: &str = "neohar.childTaskId";
+    /// `message.metadata` of a child result: the final state of the child, for example
+    /// `COMPLETED`.
+    pub const CHILD_STATE: &str = "neohar.childState";
 }
+
+/// The `neohar.kind` values of a message to a task that exists (protocol sections 7 and 9).
+pub mod kind {
+    /// A message from another agent: it goes to the inbox of the task.
+    pub const AGENT_MESSAGE: &str = "agent_message";
+    /// The result of a delegated task, from the server (the sure path).
+    pub const CHILD_RESULT: &str = "child_result";
+}
+
+/// The header of a push to the node of a parent task (A2A push notifications).
+pub const NOTIFICATION_TOKEN_HEADER: &str = "X-A2A-Notification-Token";
 
 /// The A2A JSON-RPC method names that neohar uses.
 pub mod method {
@@ -125,6 +149,8 @@ pub mod reason {
     pub const QUESTION: &str = "question";
     /// `WORKING`: the subscription of the harness is at its limit; see `neohar.until`.
     pub const USAGE_LIMIT: &str = "usage_limit";
+    /// `INPUT_REQUIRED`: a delegated task runs; see `neohar.childTaskId`.
+    pub const WAITING_FOR_CHILD: &str = "waiting_for_child";
 }
 
 /// A tool of the device, in `urn:neohar:ext:tools:v1`. `version` is `None` for an extra name of
@@ -221,6 +247,17 @@ pub struct TaskInfo {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub origin: Option<Origin>,
     pub created_at: String,
+    /// For a delegation: `<node>/<taskId>` of the parent task.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent_task_id: Option<String>,
+    /// 0 for a task from an app; the depth of the parent + 1 for a delegation.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub depth: u32,
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn is_zero(value: &u32) -> bool {
+    *value == 0
 }
 
 /// The params of `neohar/GetEvents`.

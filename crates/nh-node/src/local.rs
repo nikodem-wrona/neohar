@@ -149,6 +149,61 @@ async fn call(
             let params = serde_json::to_value(NodeCardRequest { node }).unwrap_or_default();
             registry(&inner, registry::CARD, params).await
         }
+        "delegate_task" | "ask_node" => {
+            let node = text("node");
+            let ask = call.tool == "ask_node";
+            let prompt = if ask {
+                text("question")
+            } else {
+                text("prompt")
+            };
+            if node.is_empty() || prompt.is_empty() {
+                let what = if ask {
+                    "node and question"
+                } else {
+                    "node and prompt"
+                };
+                return result(format!("Give the {what}."), true);
+            }
+            let project = (!ask).then(|| text("project")).filter(|p| !p.is_empty());
+            if !ask && project.is_none() {
+                return result(
+                    "Give the project: a project id from the card of the node.",
+                    true,
+                );
+            }
+            let harness = Some(text("harness"))
+                .filter(|h| !h.is_empty())
+                .unwrap_or_else(|| "any".into());
+            let profile = if ask {
+                Some(crate::delegate::ASK_PROFILE.to_owned())
+            } else {
+                Some(text("profile")).filter(|p| !p.is_empty())
+            };
+            let (text, is_error) = crate::delegate::delegate(
+                &inner,
+                &task_id,
+                crate::delegate::Delegation {
+                    node,
+                    prompt,
+                    project,
+                    harness,
+                    profile,
+                },
+            )
+            .await;
+            result(text, is_error)
+        }
+        "send_message" => {
+            let to = text("task");
+            let body = text("text");
+            if to.is_empty() || body.is_empty() {
+                return result("Give the task (<node>/<taskId>) and the text.", true);
+            }
+            let (text, is_error) =
+                crate::delegate::send_agent_message(&inner, &task_id, &to, &body).await;
+            result(text, is_error)
+        }
         other => result(format!("No tool {other}."), true),
     }
 }
@@ -188,14 +243,18 @@ async fn registry(inner: &Inner, method: &str, params: Value) -> Response {
     }
 }
 
-enum Failure {
+pub(crate) enum Failure {
     /// The server answered with an error: the text for the agent.
     Refused(String),
     /// No answer.
     Down(String),
 }
 
-async fn call_registry(inner: &Inner, method: &str, params: Value) -> Result<Value, Failure> {
+pub(crate) async fn call_registry(
+    inner: &Inner,
+    method: &str,
+    params: Value,
+) -> Result<Value, Failure> {
     let url = format!("{}/registry", inner.config.server.url.trim_end_matches('/'));
     let request = nh_a2a::rpc::Request::new(Value::from(1), method, params);
     let response = inner

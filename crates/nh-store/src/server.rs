@@ -4,7 +4,7 @@
 use std::path::Path;
 
 use nh_a2a::app::{NodeRow, TaskPage, TaskRow};
-use nh_a2a::ext::{LoggedEvent, TaskInfo, key, reason_of};
+use nh_a2a::ext::{LoggedEvent, TaskInfo, key, reason, reason_of};
 use nh_a2a::types::{AgentCard, Metadata, StreamResponse, Task, TaskState, TaskStatus};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::Value;
@@ -77,6 +77,46 @@ CREATE TABLE IF NOT EXISTS requests (
 );
 ";
 
+/// The result of a delegated task for its parent (see [`ServerStore::child_results_due`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ChildResult {
+    pub parent_node: String,
+    pub parent_task: String,
+    /// `<node>/<taskId>` of the child.
+    pub child: String,
+    pub state: TaskState,
+    /// The summary of a `COMPLETED` child, else its status text.
+    pub text: String,
+}
+
+fn waits_for_child(status: &TaskStatus) -> bool {
+    status.state == TaskState::InputRequired && reason_of(status) == Some(reason::WAITING_FOR_CHILD)
+}
+
+fn child_result(parent_node: &str, parent_task: &str, node_id: &str, child: &Task) -> ChildResult {
+    let summary = child
+        .artifacts
+        .iter()
+        .find(|artifact| artifact.name.as_deref() == Some("result"))
+        .and_then(|artifact| artifact.parts.iter().find_map(|part| part.text.clone()));
+    let text = summary
+        .or_else(|| {
+            child
+                .status
+                .message
+                .as_ref()
+                .map(nh_a2a::types::Message::text_content)
+        })
+        .unwrap_or_default();
+    ChildResult {
+        parent_node: parent_node.to_owned(),
+        parent_task: parent_task.to_owned(),
+        child: format!("{node_id}/{}", child.id),
+        state: child.status.state,
+        text,
+    }
+}
+
 /// What [`ServerStore::apply_event`] did with a pushed or pulled event.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Applied {
@@ -126,6 +166,16 @@ impl ServerStore {
 
     fn with(conn: Connection) -> Result<Self> {
         conn.execute_batch(SCHEMA)?;
+        // Slice 7 adds the parent of a task; a database of an older server lacks the column.
+        let has_parent: bool = conn.query_row(
+            "SELECT COUNT(*) > 0 FROM pragma_table_info('tasks') WHERE name = 'parent'",
+            [],
+            |row| row.get(0),
+        )?;
+        if !has_parent {
+            conn.execute_batch("ALTER TABLE tasks ADD COLUMN parent TEXT")?;
+        }
+        conn.execute_batch("CREATE INDEX IF NOT EXISTS tasks_parent ON tasks (parent)")?;
         Ok(Self { conn })
     }
 
@@ -276,8 +326,8 @@ impl ServerStore {
         };
         self.conn.execute(
             "INSERT OR IGNORE INTO tasks (node_id, task_id, state, title, prompt, project, harness,
-               created_at, updated_at, task)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8, ?9)",
+               created_at, updated_at, task, parent)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8, ?9, ?10)",
             params![
                 node_id,
                 task_id,
@@ -288,6 +338,7 @@ impl ServerStore {
                 info.harness,
                 info.created_at,
                 serde_json::to_string(&task)?,
+                info.parent_task_id,
             ],
         )?;
         Ok(())
@@ -373,13 +424,13 @@ impl ServerStore {
         stored.metadata.remove(key::TASK);
         self.conn.execute(
             "INSERT INTO tasks (node_id, task_id, state, reason, title, prompt, project, harness,
-               status_text, created_at, updated_at, task)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
+               status_text, created_at, updated_at, task, parent)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
              ON CONFLICT (node_id, task_id) DO UPDATE SET state = excluded.state,
                reason = excluded.reason, title = excluded.title, prompt = excluded.prompt,
                project = excluded.project, harness = excluded.harness,
                status_text = excluded.status_text, updated_at = excluded.updated_at,
-               task = excluded.task",
+               task = excluded.task, parent = excluded.parent",
             params![
                 node_id,
                 task.id,
@@ -393,6 +444,7 @@ impl ServerStore {
                 info.created_at,
                 task.status.timestamp.clone().unwrap_or_else(nh_a2a::now),
                 serde_json::to_string(&stored)?,
+                info.parent_task_id,
             ],
         )?;
         Ok(())
@@ -475,6 +527,67 @@ impl ServerStore {
                 Ok((row, prompt, serde_json::from_str(&task)?, version as u64))
             })
             .transpose()
+    }
+
+    /// `<node>/<taskId>` of the parent of a task, if it has one.
+    pub fn parent_of(&self, node_id: &str, task_id: &str) -> Result<Option<String>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT parent FROM tasks WHERE node_id = ?1 AND task_id = ?2",
+                params![node_id, task_id],
+                |row| row.get::<_, Option<String>>(0),
+            )
+            .optional()?
+            .flatten())
+    }
+
+    /// The rows of the tasks that a task delegated, oldest first.
+    pub fn children_of(&self, node_id: &str, task_id: &str) -> Result<Vec<TaskRow>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT node_id, task_id, title, state, reason, project, harness, created_at,
+                    updated_at, status_text,
+                    EXISTS (SELECT 1 FROM outbox o WHERE o.node_id = t.node_id
+                            AND o.task_id = t.task_id AND o.state = 'pending'
+                            AND o.method = 'SendMessage')
+             FROM tasks t WHERE parent = ?1 ORDER BY created_at, task_id",
+        )?;
+        let rows = stmt.query_map([format!("{node_id}/{task_id}")], task_row)?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row?);
+        }
+        Ok(out)
+    }
+
+    /// The results of delegated tasks that the parent waits for, after an event of task
+    /// `node_id/task_id` (the sure path of protocol section 9): when this task ended and its
+    /// parent is `INPUT_REQUIRED` / `waiting_for_child`, its own result; when this task waits
+    /// for a child, the results of its children that ended.
+    pub fn child_results_due(&self, node_id: &str, task_id: &str) -> Result<Vec<ChildResult>> {
+        let Some((_, _, task, _)) = self.task(node_id, task_id)? else {
+            return Ok(Vec::new());
+        };
+        let mut out = Vec::new();
+        if task.status.state.is_final()
+            && let Some(parent) = self.parent_of(node_id, task_id)?
+            && let Some((parent_node, parent_task)) = parent.split_once('/')
+            && let Some((_, _, parent_state, _)) = self.task(parent_node, parent_task)?
+            && waits_for_child(&parent_state.status)
+        {
+            out.push(child_result(parent_node, parent_task, node_id, &task));
+        }
+        if waits_for_child(&task.status) {
+            for row in self.children_of(node_id, task_id)? {
+                if !row.state.is_final() {
+                    continue;
+                }
+                if let Some((_, _, child, _)) = self.task(&row.node, &row.task_id)? {
+                    out.push(child_result(node_id, task_id, &row.node, &child));
+                }
+            }
+        }
+        Ok(out)
     }
 
     // ---- outbox ----
@@ -690,10 +803,11 @@ fn apply_to_replica(
         };
         tx.execute(
             "INSERT INTO tasks (node_id, task_id, state, title, prompt, project, harness,
-               created_at, updated_at, task)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8, ?9)
+               created_at, updated_at, task, parent)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8, ?9, ?10)
              ON CONFLICT (node_id, task_id) DO UPDATE SET title = excluded.title,
-               prompt = excluded.prompt, project = excluded.project, harness = excluded.harness",
+               prompt = excluded.prompt, project = excluded.project, harness = excluded.harness,
+               parent = excluded.parent",
             params![
                 node_id,
                 task_id,
@@ -704,6 +818,7 @@ fn apply_to_replica(
                 info.harness,
                 info.created_at,
                 serde_json::to_string(&task)?,
+                info.parent_task_id,
             ],
         )?;
     }
@@ -786,6 +901,8 @@ mod tests {
             profile: "edit-in-folder".into(),
             origin: None,
             created_at: nh_a2a::now(),
+            parent_task_id: None,
+            depth: 0,
         }
     }
 
@@ -949,5 +1066,96 @@ mod tests {
             .task_rows(None, Some(TaskState::Working), None, 10)
             .unwrap();
         assert!(working.tasks.is_empty());
+    }
+
+    #[test]
+    fn finds_the_child_results_that_a_parent_waits_for() {
+        let mut server = ServerStore::in_memory().unwrap();
+        server.upsert_node("mac-1", "http://mac-1:7710").unwrap();
+        server.upsert_node("pi", "http://pi:7710").unwrap();
+        let mut parent = NodeStore::in_memory("mac-1").unwrap();
+        let mut child = NodeStore::in_memory("pi").unwrap();
+        let new = |id: &str, info: TaskInfo| NewTask {
+            task_id: id.into(),
+            context_id: "c".into(),
+            message: Message::text(Role::User, "p"),
+            info,
+            folder: None,
+        };
+        parent.create_task(new("p1", info())).unwrap();
+        let mut child_info = info();
+        child_info.parent_task_id = Some("mac-1/p1".into());
+        child_info.depth = 1;
+        child.create_task(new("c1", child_info)).unwrap();
+        let sync = |server: &mut ServerStore, node: &str, store: &NodeStore| {
+            for event in store
+                .events_after(server.last_seq(node).unwrap(), 100)
+                .unwrap()
+            {
+                server.apply_event(node, &event).unwrap();
+            }
+        };
+        sync(&mut server, "mac-1", &parent);
+        sync(&mut server, "pi", &child);
+        assert_eq!(
+            server.parent_of("pi", "c1").unwrap().as_deref(),
+            Some("mac-1/p1")
+        );
+        assert_eq!(server.children_of("mac-1", "p1").unwrap()[0].task_id, "c1");
+
+        // The child ends first: the parent does not wait yet, so nothing is due.
+        child
+            .add_artifact(
+                "c1",
+                nh_a2a::types::Artifact {
+                    artifact_id: "a".into(),
+                    name: Some("result".into()),
+                    description: None,
+                    parts: vec![nh_a2a::types::Part::text("pong")],
+                    metadata: Metadata::new(),
+                },
+            )
+            .unwrap();
+        child
+            .set_status(
+                "c1",
+                TaskStatus {
+                    state: TaskState::Completed,
+                    message: None,
+                    timestamp: None,
+                },
+            )
+            .unwrap();
+        sync(&mut server, "pi", &child);
+        assert!(server.child_results_due("pi", "c1").unwrap().is_empty());
+
+        // Then the parent waits: the result of the child is due for it.
+        let mut waiting = Message::text(Role::Agent, "Waiting");
+        waiting
+            .metadata
+            .insert(key::REASON.into(), reason::WAITING_FOR_CHILD.into());
+        parent
+            .set_status(
+                "p1",
+                TaskStatus {
+                    state: TaskState::InputRequired,
+                    message: Some(waiting),
+                    timestamp: None,
+                },
+            )
+            .unwrap();
+        sync(&mut server, "mac-1", &parent);
+        let due = server.child_results_due("mac-1", "p1").unwrap();
+        assert_eq!(
+            due,
+            vec![ChildResult {
+                parent_node: "mac-1".into(),
+                parent_task: "p1".into(),
+                child: "pi/c1".into(),
+                state: TaskState::Completed,
+                text: "pong".into(),
+            }]
+        );
+        assert_eq!(server.child_results_due("pi", "c1").unwrap(), due);
     }
 }

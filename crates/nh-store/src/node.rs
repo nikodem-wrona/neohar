@@ -48,6 +48,10 @@ CREATE TABLE IF NOT EXISTS seen_messages (
 );
 ";
 
+mod delegation;
+
+pub use delegation::{Child, ChildState, InboxMessage};
+
 /// What a node needs to start a task.
 #[derive(Clone, Debug)]
 pub struct NewTask {
@@ -98,6 +102,7 @@ impl NodeStore {
 
     fn with(conn: Connection, node_id: &str) -> Result<Self> {
         conn.execute_batch(SCHEMA)?;
+        conn.execute_batch(delegation::SCHEMA)?;
         Ok(Self {
             conn,
             node_id: node_id.to_owned(),
@@ -558,6 +563,8 @@ mod tests {
             profile: "edit-in-folder".into(),
             origin: None,
             created_at: nh_a2a::now(),
+            parent_task_id: None,
+            depth: 0,
         }
     }
 
@@ -686,6 +693,8 @@ mod question_tests {
                     profile: "edit-in-folder".into(),
                     origin: None,
                     created_at: nh_a2a::now(),
+                    parent_task_id: None,
+                    depth: 0,
                 },
                 folder: None,
             })

@@ -175,7 +175,7 @@ stateDiagram-v2
   FAILED --> WORKING: retry
 ```
 
-The first event of every task (`SUBMITTED`) carries `metadata.neohar.task`: `{title, prompt, project, harness, profile, origin, createdAt}`. With it, the server can build its replica from the events alone ([D09](../../../decisions/D09-sync-and-recovery.md) rule 7).
+The first event of every task (`SUBMITTED`) carries `metadata.neohar.task`: `{title, prompt, project, harness, profile, origin, createdAt, parentTaskId?, depth?}` (`depth` is left out when it is 0). With it, the server can build its replica from the events alone ([D09](../../../decisions/D09-sync-and-recovery.md) rule 7).
 
 `FAILED --> WORKING` is ours (A2A treats `FAILED` as final): a retry is a `SendMessage` to the same `taskId` with `neohar.retry = true`, and the node resumes the harness session. Clients that do not know the extension never see it.
 
@@ -222,11 +222,11 @@ While a turn of the task still runs (the agent asked and has not ended its turn 
 
 ## 7. Messages between agents
 
-`send_message(taskRef, text)` from an agent becomes `SendMessage` to the node that owns the task, with `taskId` set, `role: ROLE_AGENT`, and `metadata: {"neohar.kind": "agent_message", "neohar.from": "<node>/<taskId>"}`. The receiving node stores it in the task's inbox and adds every unread inbox message to the prompt of the next resume. It never interrupts a running turn and never changes the state.
+`send_message(taskRef, text)` from an agent becomes `SendMessage` to the node that owns the task, with `taskId` set, `role: ROLE_AGENT`, and `metadata: {"neohar.kind": "agent_message", "neohar.from": "<node>/<taskId>"}`. The receiving node stores it in the task's inbox and adds every unread inbox message to the prompt of the next resume. It never interrupts a running turn and never changes the state. The sending node finds the receiving node with the token in its `[peers]` and the URL in the card of the registry. The unread messages go after the prompt of a resume as `Messages from other agents while you waited:` and one line `- From <node>/<taskId>: <text>` each. A message to an unknown task gets `TaskNotFoundError`.
 
 ## 8. Sync (`urn:neohar:ext:events:v1`, [D09](../../../decisions/D09-sync-and-recovery.md))
 
-**Push.** For every event in its log, the node POSTs the A2A `StreamResponse` (`statusUpdate` or `artifactUpdate`) to `http://pi:7700/push/<node-id>` with its bearer token, whatever push config the task has. If the task has a push config (a delegation), the node also POSTs the event there with the config's token in the `X-A2A-Notification-Token` header (check the header name against the spec in slice 1). The event's `metadata` carries `{"neohar.seq": 1234, "neohar.nodeId": "win"}`. The server answers 204 after it stored the event (or when it has it already); anything else leaves the event unpushed and the node retries. When the `seq` is not `last + 1`, the server answers 409 and pulls (below); the retry of the node then finds the event stored.
+**Push.** For every event in its log, the node POSTs the A2A `StreamResponse` (`statusUpdate` or `artifactUpdate`) to `http://pi:7700/push/<node-id>` with its bearer token, whatever push config the task has. If the task has a push config (a delegation), the node also POSTs the event there with the config's token in the `X-A2A-Notification-Token` header, once, in order, after the server took it (so the fast path waits while the server is down). The event's `metadata` carries `{"neohar.seq": 1234, "neohar.nodeId": "win"}`. The server answers 204 after it stored the event (or when it has it already); anything else leaves the event unpushed and the node retries. When the `seq` is not `last + 1`, the server answers 409 and pulls (below); the retry of the node then finds the event stored.
 
 **Card push.** When its card hash changes, the node POSTs `{"kind": "card", "card": <extended card>}` to `http://pi:7700/push/<node-id>`. The server answers 204, or 403 when the `name` of the card is not the node of the token. When the push fails, the node tries again every 30 s.
 
@@ -267,6 +267,14 @@ The registry endpoint on the server (`/registry`, JSON-RPC, the token of any nod
 2. Sure path: when the server's replica shows a child in a final state whose parent is still `INPUT_REQUIRED` / `waiting_for_child` for it, the server puts `SendMessage(taskId: parent, metadata: {"neohar.kind": "child_result", "neohar.childTaskId"})` with the child's result text in its outbox for the parent's node (section 8).
 
 The parent's node acts on the first of the two and ignores the other (same `childTaskId`). It resumes the parent with: "Delegated task <ref> ended with <state>: <result text>".
+
+**How it runs** (slice 7):
+- `delegate_task` needs `project` (an id from the card of that node); `harness` is `any` when not given. The parent's node writes the child (its ref and a random push token) to its store before it sends `SendMessage` with `neohar.taskId` set, so an early push of the child finds it. A refused or failed `SendMessage` gives the agent an error and forgets the child.
+- The node checks `depth` before it sends, too: a parent at `max_depth` gets an error from the tool.
+- When the turn of the agent ends and the task has a child with no result, the task goes to `INPUT_REQUIRED` / `waiting_for_child` with `neohar.childTaskId` of the newest child, and no result artifact. A result that comes while a turn runs waits for the end of the turn. Each result resumes the parent once; the results that are there together go in one prompt.
+- The fast path: `POST http://<parent-node>:7710/push` with the event of the child and its token in `X-A2A-Notification-Token`. The node keeps the text of the `result` artifact and acts on the final status; it answers 204, or 401 for an unknown child or a wrong token.
+- The sure path: the server sends `SendMessage` with `messageId` `child-result-<node>-<taskId>` (one per child), `taskId` of the parent, `role: ROLE_AGENT`, the summary of the child (or its status text) as the text part, and `metadata: {"neohar.kind": "child_result", "neohar.childTaskId": "<node>/<taskId>", "neohar.childState": "COMPLETED"}`. The server checks after each state change of a task and after a full resync: a child that ended and whose parent waits, or a parent that waits and has children that ended.
+- The app API: `tasks.get` adds `parent` (`<node>/<taskId>`) and `children` (task rows, oldest first).
 
 ## 10. Harness adapters
 

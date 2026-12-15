@@ -64,6 +64,8 @@ async fn push_some(inner: &Inner, url: &str) -> Result<bool, String> {
             .store()
             .mark_pushed(event.seq)
             .map_err(|e| e.to_string())?;
+        // The fast path to the node of a parent task, when the task is a delegation.
+        let _ = inner.forward.send(event);
         pushed = true;
     }
     if pushed {
