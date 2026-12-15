@@ -1,9 +1,26 @@
 # The workspace crates are `publish = false` and Apache-2.0 (the file LICENSE).
 [graph]
 all-features = true
+# The platforms of the swarm and of CI. A crate that only another platform uses (for example
+# the D-Bus crates that keepawake needs on Linux, where neohar does not use keepawake) is not
+# checked.
+targets = [
+  "aarch64-apple-darwin",
+  "x86_64-apple-darwin",
+  "x86_64-pc-windows-msvc",
+  "aarch64-unknown-linux-gnu",
+  "x86_64-unknown-linux-gnu",
+]
 
 [advisories]
 yanked = "deny"
+# keepawake lists zbus for Linux. neohar uses keepawake only on Windows, so no build of neohar
+# has these crates; they are in Cargo.lock only.
+ignore = [
+  { id = "RUSTSEC-2026-0370", reason = "zvariant: in Cargo.lock only, through keepawake on Linux, which neohar does not build" },
+  { id = "RUSTSEC-2026-0371", reason = "zbus_names: in Cargo.lock only, through keepawake on Linux, which neohar does not build" },
+  { id = "RUSTSEC-2026-0372", reason = "zvariant_derive: in Cargo.lock only, through keepawake on Linux, which neohar does not build" },
+]
 
 [licenses]
 unused-allowed-license = "allow"

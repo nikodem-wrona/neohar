@@ -1,4 +1,5 @@
-# The checks and the tests of every push to main and every pull request, on Linux and macOS.
+# The checks and the tests of every push to main and every pull request, on Linux (x64 and arm64),
+# macOS and Windows. The release workflow runs it on a tag too.
 #
 # Each action is pinned to the full SHA of a commit, because a tag can move to other code. The
 # comment after the SHA gives the major tag that the SHA had when it was pinned. To update an
@@ -10,6 +11,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_call:
 
 # A new push cancels the older run of the same branch or pull request.
 concurrency:
@@ -40,6 +42,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
 
+      - run: mise run check:version
       - run: mise run check:fmt
       - run: mise run check:clippy
       - run: mise run check:deny
@@ -50,8 +53,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # The node runs on macOS (mac-1, mac-2) and Linux arm64 (pi). Windows comes with slice 5.
-        os: [ubuntu-latest, macos-15]
+        # The server and a node run on Linux arm64 (pi), nodes on macOS (mac-1, mac-2) and
+        # Windows (win). The end-to-end tests use Unix shells and run on Linux and macOS only.
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-15, windows-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:

@@ -129,6 +129,24 @@ impl ServerStore {
         Ok(Self { conn })
     }
 
+    /// Writes a backup of the tables that only the server has (the registry, the outbox, the
+    /// delivery records of answers, the repeated requests) to `path`, as an SQLite file. The
+    /// replica is left out: after a restore, the server reads it again from the nodes.
+    pub fn backup_to(&self, path: &Path) -> Result<()> {
+        if path.exists() {
+            std::fs::remove_file(path)?;
+        }
+        let target = path.to_string_lossy();
+        self.conn.execute("VACUUM INTO ?1", [target.as_ref()])?;
+        let copy = Connection::open(path)?;
+        copy.execute_batch(
+            "DELETE FROM tasks; DELETE FROM events;
+             UPDATE nodes SET last_seq = 0, online = 0, card = NULL, card_version = NULL;
+             VACUUM;",
+        )?;
+        Ok(())
+    }
+
     // ---- registry ----
 
     /// Adds a node from `server.toml`, or changes its URL. Every node starts offline.
@@ -834,6 +852,36 @@ mod tests {
         assert_eq!(prompt, "p");
         assert_eq!(task.history.len(), 1);
         assert_eq!(version, 3);
+    }
+
+    #[test]
+    fn a_backup_has_the_server_tables_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = ServerStore::open(&dir.path().join("server.db")).unwrap();
+        store.upsert_node("mac-1", "http://mac-1:7710").unwrap();
+        store.add_pending_task("mac-1", "t1", &info()).unwrap();
+        store
+            .outbox_add(
+                "m1",
+                "mac-1",
+                Some("t1"),
+                "SendMessage",
+                &serde_json::json!({}),
+            )
+            .unwrap();
+        let backup = dir.path().join("backup.db");
+        store.backup_to(&backup).unwrap();
+        let copy = ServerStore::open(&backup).unwrap();
+        assert_eq!(copy.nodes().unwrap().len(), 1);
+        assert!(
+            copy.task_rows(None, None, None, 10)
+                .unwrap()
+                .tasks
+                .is_empty()
+        );
+        assert_eq!(copy.outbox_due(i64::MAX, None).unwrap().len(), 1);
+        // A second backup replaces the first.
+        store.backup_to(&backup).unwrap();
     }
 
     #[test]

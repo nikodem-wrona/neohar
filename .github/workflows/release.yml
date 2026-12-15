@@ -1,0 +1,118 @@
+# The GitHub release of a tag vX.Y.Z. `mise run release` makes the tag on the release commit, and
+# `git push --atomic origin main vX.Y.Z` starts this workflow.
+#
+# 1. verify: the tag is the release commit "chore(release): X.Y.Z" on main, and Cargo.toml,
+#    Cargo.lock and CHANGELOG.md agree with it (scripts/release.ts --check --tag).
+# 2. ci: the same checks and tests as a push to main (ci.yml), on the tagged commit.
+# 3. build: nh for macOS arm64 (mac-1, mac-2), Windows x64 (win) and Linux arm64 (pi), at the
+#    same time as ci. Linux arm64 builds on Ubuntu 22.04, so the binary also runs on the older
+#    glibc of Raspberry Pi OS.
+# 4. publish: the GitHub release, with the section of CHANGELOG.md, the three binaries and
+#    SHA256SUMS. It starts only when ci and build pass.
+#
+# The macOS binary has no signature from Apple: run `xattr -d com.apple.quarantine nh` after a
+# download from a browser.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: verify the tag
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+
+      - uses: jdx/mise-action@82a612c5ab8bcda7cc5db6b7e81a8e7584c3dc6e # v5
+        with:
+          install_args: bun
+
+      - run: bun scripts/release.ts --check --tag "$GITHUB_REF_NAME"
+
+  ci:
+    needs: verify
+    uses: ./.github/workflows/ci.yml
+
+  build:
+    name: build (${{ matrix.name }})
+    needs: verify
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macos-arm64
+            os: macos-15
+            file: nh
+          - name: windows-x64
+            os: windows-latest
+            file: nh.exe
+          - name: linux-arm64
+            os: ubuntu-22.04-arm
+            file: nh
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      # No cache: a release comes from the locked sources only.
+      - uses: jdx/mise-action@82a612c5ab8bcda7cc5db6b7e81a8e7584c3dc6e # v5
+        with:
+          install_args: rust
+
+      - run: mise run build:nh
+
+      - name: Name the binary
+        shell: bash
+        run: |
+          mkdir dist
+          case "${{ matrix.file }}" in
+            *.exe) cp "target/release/${{ matrix.file }}" "dist/nh-${GITHUB_REF_NAME}-${{ matrix.name }}.exe" ;;
+            *) cp "target/release/${{ matrix.file }}" "dist/nh-${GITHUB_REF_NAME}-${{ matrix.name }}" ;;
+          esac
+          ./target/release/${{ matrix.file }} --version
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: nh-${{ matrix.name }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: publish the release
+    needs: [ci, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - uses: jdx/mise-action@82a612c5ab8bcda7cc5db6b7e81a8e7584c3dc6e # v5
+        with:
+          install_args: bun
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: nh-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/dist
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          cd "$RUNNER_TEMP/dist"
+          sha256sum nh-* > SHA256SUMS
+          bun "$GITHUB_WORKSPACE/scripts/release.ts" --notes "$version" > "$RUNNER_TEMP/notes.md"
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "neohar $version" --notes-file "$RUNNER_TEMP/notes.md" nh-* SHA256SUMS

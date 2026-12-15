@@ -5,6 +5,7 @@
 //! - [`app`]: the WebSocket of the app API.
 
 mod app;
+mod backup;
 pub mod config;
 mod sync;
 
@@ -45,6 +46,8 @@ pub(crate) struct Inner {
     pub(crate) sending: Mutex<HashSet<i64>>,
     /// A counter for the version of `nodes` changes.
     pub(crate) node_version: std::sync::atomic::AtomicU64,
+    /// The file that a backup is written to before it goes to its node.
+    pub(crate) backup_file: std::path::PathBuf,
 }
 
 impl Inner {
@@ -100,6 +103,7 @@ impl Server {
                 pulling: Mutex::new(HashSet::new()),
                 sending: Mutex::new(HashSet::new()),
                 node_version: std::sync::atomic::AtomicU64::new(0),
+                backup_file: db.with_file_name("server-backup.db"),
             }),
         })
     }
@@ -116,6 +120,9 @@ impl Server {
         tracing::info!(addr = %listener.local_addr()?, "server listens");
         tokio::spawn(sync::liveness(self.inner.clone()));
         tokio::spawn(sync::outbox(self.inner.clone()));
+        if self.inner.config.backup.is_some() {
+            tokio::spawn(backup::run(self.inner.clone()));
+        }
         axum::serve(listener, self.router()).await?;
         Ok(())
     }

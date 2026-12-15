@@ -41,6 +41,8 @@ toml = "1.1"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", default-features = false, features = ["env-filter", "fmt", "std", "ansi"] }
 uuid = { version = "1", features = ["v7"] }
+win32job = "2.1"
+keepawake = { version = "0.6", default-features = false }
 
 [workspace.lints.rust]
 unsafe_code = "deny"

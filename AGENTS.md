@@ -18,7 +18,7 @@ The layout:
   - `nh-server`: the registry, the replica, the catch-up, liveness, the outbox and the app API (WebSocket).
   - `nh-client`: the client of the app API, for the CLI and `nh tui`.
   - `nh-redact`: the redaction of secrets (kept from the old app).
-  - `nh`: the binary: `nh server`, `nh node`, `nh task`, `nh nodes`, `nh tui`, `nh mcp` (the tools of an agent), `nh token new`.
+  - `nh`: the binary: `nh server`, `nh node`, `nh task`, `nh nodes`, `nh tui`, `nh mcp` (the tools of an agent), `nh service`, `nh token new`.
 - `rebuild/`: the ICM workspace of the design.
 - `scripts/`: the commit lint (`commits.ts`) and the test environment.
 - `mise.toml`: the pinned toolchain and every task.
@@ -41,14 +41,15 @@ mise run build:nh   # the release nh binary
 - `crates/nh/tests/questions.rs` is the demo of slice 2: the agent asks through `nh mcp`, the node restarts while the task waits, and `nh task answer` resumes it. Its fake `claude` needs `python3`.
 - `crates/nh/tests/tui.rs` is the demo of slice 3: `python3` drives `nh tui` in a pseudo terminal, makes a task with the form and waits for its result.
 - `crates/nh/tests/recovery.rs` is the recovery test of slice 4: two nodes, a node that sleeps, a node that restarts mid-task, and a server that loses its data.
-- CI (`.github/workflows/ci.yml`) runs the checks on Linux and the tests on Linux and macOS. The commits workflow lints the commit messages and the title of a pull request.
+- `crates/nh/tests/backup.rs` is the backup test of slice 5: the server sends a backup to its node, and `nh server restore` brings it back.
+- CI (`.github/workflows/ci.yml`) runs the checks on Linux and the tests on Linux (x64 and arm64), macOS and Windows. The end-to-end tests use Unix shells, so Windows runs the unit tests only. The commits workflow lints the commit messages and the title of a pull request.
 
 ## Commits and versions
 
 - **Conventional Commits.** Write each commit message as `<type>(<scope>): <description>`. The types and the scopes are in `scripts/commits.ts`. The description is an STE instruction that starts with a verb in lowercase and has no period. The header has at most 72 characters.
 - **The checks.** The commit-msg hook in `.githooks/` refuses a message with a fault. Do not use `--no-verify`.
 - **The type sets the version.** `feat` makes a minor release, `fix`, `perf` and `revert` a patch release. A breaking change gets a `!` and a `BREAKING CHANGE:` footer.
-- **Never change a version by hand.** The release flow comes back with the release builds of slice 5.
+- **Never change a version by hand.** `mise run release` makes the release commit and the tag from the commits since the last tag; the push of the tag starts `.github/workflows/release.yml`, which builds `nh` for macOS arm64, Windows x64 and Linux arm64 and publishes the GitHub release.
 - **Linear history.** Make no merge commits.
 
 ## Fixed choices

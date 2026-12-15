@@ -43,7 +43,7 @@ Changed files:
 
 You need [Tailscale](https://tailscale.com) on each device, and Claude Code or Codex (or both) signed in on each node. The node finds `claude` and `codex` on the `PATH`; `[harnesses]` in `node.toml` can give other paths. Do not set `ANTHROPIC_API_KEY` or `CODEX_API_KEY`: the harnesses use the subscriptions.
 
-1. Build `nh` on each device: `mise install && mise run build:nh`. The binary is `target/release/nh`.
+1. Get `nh` on each device: download it from the [releases](https://github.com/nikodem-wrona/neohar/releases) (macOS arm64, Windows x64, Linux arm64), or build it: `mise install && mise run build:nh` (the binary is `target/release/nh`). On macOS, run `xattr -d com.apple.quarantine nh` after a download from a browser.
 2. Make one token for each link: `nh token new`.
 3. On the Pi, write `~/.config/neohar/server.toml`:
 
@@ -88,7 +88,14 @@ You need [Tailscale](https://tailscale.com) on each device, and Claude Code or C
    ```
 
 6. Start `nh server` on the Pi and `nh node` on the Mac. `nh nodes` shows `mac-1 online`.
-7. For a second Mac, add a `[[nodes]]` entry with its own tokens to `server.toml` and write its `node.toml` the same way.
+7. For a second Mac, the Windows PC or a node on the Pi, add a `[[nodes]]` entry with its own tokens to `server.toml` and write its `node.toml` the same way. On Windows the files are in `%APPDATA%\neohar` and the data in `%LOCALAPPDATA%\neohar`; use single quotes for Windows paths in TOML (`path = 'C:\dev\game'`).
+8. Start each part with the session and again after a crash: `nh service install server` on the Pi, `nh service install node` on each node. This writes a launchd agent (macOS), a systemd user service (Linux) or a scheduled task at log-on (Windows). `nh service print node` shows the file first; `nh service uninstall node` removes it. On the Pi, also run `sudo loginctl enable-linger $USER`, so the services run without a log-in.
+9. Back up the server to a Mac: add this to `server.toml`. Each day the server sends its own tables (the nodes, the outbox, the answers) to `mac-1`, which keeps the newest seven in `backups/` of its data folder.
+
+   ```toml
+   [backup]
+   node = "mac-1"
+   ```
 
 The data is in `~/.local/share/neohar` on Linux and `~/Library/Application Support/neohar` on macOS. `NEOHAR_CONFIG_DIR` and `NEOHAR_DATA_DIR` change the folders.
 
@@ -97,7 +104,7 @@ The data is in `~/.local/share/neohar` on Linux and `~/Library/Application Suppo
 - **A harness at its usage limit.** The task stays `WORKING` with the reason `usage_limit` and the time of the end of the limit. The node resumes the session at that time. A task with `--harness any` goes to a harness that is not at its limit.
 - **A node that restarts.** A task that was `WORKING` resumes its harness session with a "continue" prompt. A task with no session goes to `FAILED` (`node_restart`); `nh task retry` runs it again. A question stays open.
 - **A Mac that sleeps.** A task for it waits in the outbox of the server and runs once when the Mac is back. While a task runs, the node keeps the Mac awake (`caffeinate -i`), but a closed lid on battery still sleeps.
-- **A lost server.** Delete its data and start it again: it reads every task back from the nodes.
+- **A lost server.** Copy the newest `backups/server-*.db` from `mac-1` to the new Pi, run `nh server restore <file>`, and start the server: it reads every task back from the nodes. Without a backup, the tasks still come back, but the outbox and the delivery records of answers are lost.
 
 ## Commands
 
@@ -117,7 +124,7 @@ The data is in `~/.local/share/neohar` on Linux and `~/Library/Application Suppo
 
 ## What comes next
 
-Windows and the Pi as nodes (slice 5), node cards (slice 6), and agents that delegate to each other (slice 7). See [the slices](rebuild/stages/04_slices/output/slices.md).
+Node cards (slice 6), and agents that delegate to each other (slice 7). See [the slices](rebuild/stages/04_slices/output/slices.md).
 
 ## Contributing
 

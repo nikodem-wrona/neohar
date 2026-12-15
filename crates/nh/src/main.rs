@@ -7,6 +7,7 @@
 
 mod cli;
 mod dirs;
+mod service;
 mod tailnet;
 mod tui;
 
@@ -26,7 +27,7 @@ struct Cli {
 #[derive(Subcommand)]
 enum Command {
     /// Run the server: the registry, the replica of every task, the outbox, the app API.
-    Server(ConfigArg),
+    Server(ServerArgs),
     /// Run the node of this device: an A2A server that runs tasks with the harnesses.
     Node(ConfigArg),
     /// List the nodes and their state.
@@ -38,6 +39,9 @@ enum Command {
     Tui(cli::Connection),
     /// The MCP server of the node tools for one task (the node starts it for the harness).
     Mcp(McpArgs),
+    /// Start nh server or nh node with the session, and again after a crash.
+    #[command(subcommand)]
+    Service(service::ServiceCommand),
     /// Make tokens for server.toml, node.toml and cli.toml.
     #[command(subcommand)]
     Token(TokenCommand),
@@ -48,6 +52,28 @@ struct ConfigArg {
     /// The config file; default: server.toml or node.toml in the config folder of neohar.
     #[arg(long)]
     config: Option<PathBuf>,
+}
+
+#[derive(Args)]
+struct ServerArgs {
+    /// The config file; default: server.toml in the config folder of neohar.
+    #[arg(long, global = true)]
+    config: Option<PathBuf>,
+    #[command(subcommand)]
+    action: Option<ServerAction>,
+}
+
+#[derive(Subcommand)]
+enum ServerAction {
+    /// Put a backup of the server (a server-*.db file of the backup node) in place of its
+    /// database. Stop the server first. At its next start it reads the tasks from the nodes.
+    Restore {
+        /// The backup file.
+        file: PathBuf,
+        /// Replace a database that exists (it is kept as server.db.old).
+        #[arg(long)]
+        force: bool,
+    },
 }
 
 #[derive(Args)]
@@ -86,11 +112,19 @@ fn main() -> ExitCode {
 
 async fn run(command: Command) -> anyhow::Result<ExitCode> {
     match command {
-        Command::Server(arg) => {
+        Command::Server(ServerArgs {
+            config,
+            action: Some(ServerAction::Restore { file, force }),
+        }) => restore(config, &file, force),
+        Command::Server(ServerArgs {
+            config,
+            action: None,
+        }) => {
             init_logs();
-            server(arg.config).await?;
+            server(config).await?;
             Ok(ExitCode::SUCCESS)
         }
+        Command::Service(command) => service::service(command),
         Command::Node(arg) => {
             init_logs();
             node(arg.config).await?;
@@ -135,15 +169,53 @@ fn new_token() -> anyhow::Result<String> {
     Ok(format!("nh_{hex}"))
 }
 
+/// The database file of the server of a config.
+fn server_db(config: &nh_server::ServerConfig) -> PathBuf {
+    config
+        .data_dir
+        .clone()
+        .unwrap_or_else(dirs::data)
+        .join("server.db")
+}
+
+fn restore(
+    config: Option<PathBuf>,
+    file: &std::path::Path,
+    force: bool,
+) -> anyhow::Result<ExitCode> {
+    let path = config.unwrap_or_else(|| dirs::config().join("server.toml"));
+    let config = nh_server::ServerConfig::load(&path)?;
+    let db = server_db(&config);
+    let head = std::fs::read(file).with_context(|| format!("could not read {}", file.display()))?;
+    if !head.starts_with(b"SQLite format 3\0") {
+        anyhow::bail!("{} is not an SQLite file", file.display());
+    }
+    if db.exists() {
+        if !force {
+            anyhow::bail!("{} exists: stop the server and give --force", db.display());
+        }
+        std::fs::rename(&db, db.with_extension("db.old"))?;
+    }
+    for suffix in ["db-wal", "db-shm"] {
+        let _ = std::fs::remove_file(db.with_extension(suffix));
+    }
+    if let Some(dir) = db.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    std::fs::copy(file, &db)?;
+    println!(
+        "Restored {} from {}. Start the server: it reads every task again from the nodes.",
+        db.display(),
+        file.display()
+    );
+    Ok(ExitCode::SUCCESS)
+}
+
 async fn server(config: Option<PathBuf>) -> anyhow::Result<()> {
     let path = config.unwrap_or_else(|| dirs::config().join("server.toml"));
     let config = nh_server::ServerConfig::load(&path)?;
     let addr = tailnet::resolve(&config.listen)?;
-    let db = config
-        .data_dir
-        .clone()
-        .unwrap_or_else(dirs::data)
-        .join("server.db");
+    let db = server_db(&config);
     let server = nh_server::Server::open(config, &db)
         .with_context(|| format!("could not open {}", db.display()))?;
     let listener = tokio::net::TcpListener::bind(addr)

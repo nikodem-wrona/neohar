@@ -32,6 +32,31 @@ pub struct ServerConfig {
     pub nodes: Vec<NodeEntry>,
     #[serde(default)]
     pub apps: Vec<AppEntry>,
+    /// The backup of the tables that only the server has, to a node.
+    #[serde(default)]
+    pub backup: Option<Backup>,
+}
+
+/// `[backup]`: where and how often the server sends its backup.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Backup {
+    /// The node that keeps the backups, for example `mac-1`.
+    pub node: String,
+    /// The hours between two backups.
+    #[serde(default = "default_every_hours")]
+    pub every_hours: u64,
+    /// The seconds after the start of the server before the first backup.
+    #[serde(default = "default_delay_secs")]
+    pub delay_secs: u64,
+}
+
+fn default_every_hours() -> u64 {
+    24
+}
+
+fn default_delay_secs() -> u64 {
+    600
 }
 
 fn default_listen() -> String {
@@ -104,6 +129,14 @@ impl ServerConfig {
                     app.id
                 )));
             }
+        }
+        if let Some(backup) = &config.backup
+            && !config.nodes.iter().any(|node| node.id == backup.node)
+        {
+            return Err(ConfigError::Invalid(format!(
+                "[backup] node {:?} is not a [[nodes]] entry",
+                backup.node
+            )));
         }
         Ok(config)
     }

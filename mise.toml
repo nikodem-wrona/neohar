@@ -33,6 +33,10 @@ run = "cargo deny --locked check"
 description = "Fail when a commit that @{upstream} does not have is not a Conventional Commit (scripts/commits.ts)"
 run = "bun scripts/commits.ts --unpushed"
 
+[tasks."check:version"]
+description = "Fail when Cargo.toml and Cargo.lock disagree on the version, CHANGELOG.md has no section for it, or it is not the version of the last tag v*"
+run = "bun scripts/release.ts --check"
+
 [tasks."check:links"]
 description = "Fail when a link or an input path of the rebuild workspace is broken (rebuild/_tools/links.py)"
 dir = "rebuild"
@@ -40,7 +44,7 @@ run = "python3 -I _tools/links.py"
 
 [tasks.check]
 description = "Every static check"
-depends = ["check:commits", "check:fmt", "check:clippy", "check:deny", "check:links"]
+depends = ["check:commits", "check:version", "check:fmt", "check:clippy", "check:deny", "check:links"]
 
 [tasks."test:rust"]
 description = "Run the Rust tests, with the demo of slice 1 (a server, a node with a fake claude and the CLI)"
@@ -53,6 +57,10 @@ run = "bun test scripts"
 [tasks.test]
 description = "Every test that does not need a live harness"
 depends = ["test:rust", "test:scripts"]
+
+[tasks.release]
+description = "Make the release commit and the tag vX.Y.Z on main. The commits since the last tag give the version and the section of CHANGELOG.md. Pass -- --dry-run to see them first"
+run = "bun scripts/release.ts"
 
 [tasks."build:nh"]
 description = "Build the release nh binary (target/release/nh)"

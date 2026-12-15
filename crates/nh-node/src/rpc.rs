@@ -191,7 +191,7 @@ async fn send_message(inner: &Arc<Inner>, request: SendMessageRequest) -> Result
     // A read-only task with no project runs in the home folder and may read every project.
     let folder = project
         .map(|project| project.path.to_string_lossy().into_owned())
-        .or_else(|| std::env::var("HOME").ok());
+        .or_else(|| std::env::home_dir().map(|home| home.to_string_lossy().into_owned()));
     let (mut task, _) = inner
         .store()
         .create_task(NewTask {

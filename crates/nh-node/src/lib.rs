@@ -4,6 +4,8 @@
 //! through the runner, and pushes every event to the server with its `seq`. Text from the
 //! harness goes through `nh-redact` before it is stored, so nothing secret leaves the device.
 
+mod awake;
+mod backup;
 mod card;
 pub mod config;
 mod local;
@@ -66,8 +68,10 @@ pub(crate) struct Inner {
     pub(crate) last_progress: Mutex<HashMap<String, std::time::Instant>>,
     /// The harnesses at their usage limit, and until when.
     pub(crate) limits: Mutex<HashMap<String, jiff::Timestamp>>,
-    /// The sleep assertion (`caffeinate` on macOS) while a task runs.
-    pub(crate) awake: Mutex<Option<tokio::process::Child>>,
+    /// The sleep assertion while a task runs.
+    pub(crate) awake: Mutex<Option<awake::Awake>>,
+    /// The folder of the server backups that this node keeps.
+    pub(crate) backups: PathBuf,
 }
 
 impl Inner {
@@ -129,34 +133,16 @@ impl Inner {
             .or_else(|| installed().next())
     }
 
-    /// Keeps the device awake while a task runs (macOS: `caffeinate -i`). Elsewhere it does
-    /// nothing; Windows comes with slice 5.
+    /// Keeps the device awake while a task runs (see [`awake`]).
     pub(crate) fn update_awake(&self) {
-        if !cfg!(target_os = "macos") {
-            return;
-        }
         let busy = !self.running().is_empty();
         let mut awake = self
             .awake
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         match (busy, awake.is_some()) {
-            (true, false) => {
-                let child = tokio::process::Command::new("caffeinate")
-                    .args(["-i", "-w", &std::process::id().to_string()])
-                    .stdin(std::process::Stdio::null())
-                    .kill_on_drop(true)
-                    .spawn();
-                match child {
-                    Ok(child) => *awake = Some(child),
-                    Err(error) => tracing::warn!(%error, "could not start caffeinate"),
-                }
-            }
-            (false, true) => {
-                if let Some(mut child) = awake.take() {
-                    let _ = child.start_kill();
-                }
-            }
+            (true, false) => *awake = awake::Awake::start(),
+            (false, true) => *awake = None,
             _ => {}
         }
     }
@@ -226,6 +212,7 @@ impl Node {
                 last_progress: Mutex::new(HashMap::new()),
                 limits: Mutex::new(HashMap::new()),
                 awake: Mutex::new(None),
+                backups: db.with_file_name("backups"),
             }),
         };
         Ok(node)
@@ -236,6 +223,10 @@ impl Node {
         Router::new()
             .route("/a2a", post(rpc::handle))
             .route("/.well-known/agent-card.json", get(card_handler))
+            .route(
+                "/backup/server",
+                post(backup::receive).layer(axum::extract::DefaultBodyLimit::max(backup::MAX_SIZE)),
+            )
             .with_state(self.inner.clone())
     }
 

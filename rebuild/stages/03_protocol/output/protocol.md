@@ -242,6 +242,8 @@ The node deletes pushed events beyond the newest `log_keep` (default 100000). Th
 
 **Liveness.** The server calls `GET /.well-known/agent-card.json` on each online node every 30 s, and on each offline node every 5 s, so a node that starts or wakes is seen soon. Three failures in a row mark the node offline.
 
+**Backup** (slice 5). With `[backup] node = "<node>"` in `server.toml` (and `every_hours`, default 24; `delay_secs`, default 600), the server writes its own tables (the registry, the outbox, the answers, the repeated requests; no replica) to one SQLite file and sends it as `POST http://<node>/backup/server` with the `call_token` of that node and the file as the body. The node answers 204 and keeps the newest seven files as `backups/server-<time>.db` next to its database. `nh server restore <file>` puts a file in place of `server.db`; the replica then comes back from the nodes (catch-up from `seq` 0, or a full resync).
+
 ## 9. Agent tools (MCP) and the registry
 
 Each harness gets the MCP server `nh mcp --task <taskId>` (stdio), which talks to its node over a local socket. In slice 2 the socket is an HTTP listener of the node on `127.0.0.1` with a random port: the node gives `nh mcp` the address in `NEOHAR_LOCAL_URL` and a token for this task only in `NEOHAR_TASK_TOKEN`, and `nh mcp` sends each tool call as `POST /local/<taskId>` `{tool, arguments}` with that token. The token stops working when the node restarts. For `agy`, if MCP cannot load, the adapter uses `--json-schema` instead (section 10).
