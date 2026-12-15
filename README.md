@@ -104,11 +104,12 @@ The data is in `~/.local/share/neohar` on Linux and `~/Library/Application Suppo
 | `nh task cancel <node>/<taskId>` | Cancels a task. The node kills the harness. |
 | `nh task answer <node>/<taskId> <text>` | Answers the open question of a task. A number picks an option. The agent continues. |
 | `nh task retry <node>/<taskId> [text]` | Runs a failed task again, in the same session of the harness when it has one. |
+| `nh tui` | Opens the terminal UI: the nodes, the tasks by node and state, one task with its question and result, a new task, answer, cancel and retry. It rings the bell (and on macOS shows a notification) when a task asks a question or ends. Press `?` for the keys. |
 | `nh token new` | Prints a new token. |
 
 ## What comes next
 
-The terminal UI `nh tui` (slice 3), Codex and recovery tests with two Macs (slice 4), Windows and the Pi as nodes (slice 5), node cards (slice 6), and agents that delegate to each other (slice 7). See [the slices](rebuild/stages/04_slices/output/slices.md).
+Codex and recovery tests with two Macs (slice 4), Windows and the Pi as nodes (slice 5), node cards (slice 6), and agents that delegate to each other (slice 7). See [the slices](rebuild/stages/04_slices/output/slices.md).
 
 ## Contributing
 

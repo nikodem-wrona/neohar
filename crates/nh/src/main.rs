@@ -3,10 +3,12 @@
 //! - `nh server`: the server on `pi`.
 //! - `nh node`: the node on each device.
 //! - `nh task ...`, `nh nodes`, `nh token new`: the CLI, the first client of the app API.
+//! - `nh tui`: the terminal UI, a client of the app API too.
 
 mod cli;
 mod dirs;
 mod tailnet;
+mod tui;
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -32,6 +34,8 @@ enum Command {
     /// Send, list, show and cancel tasks.
     #[command(subcommand)]
     Task(cli::TaskCommand),
+    /// Open the terminal UI: nodes, tasks, questions and new tasks on one screen.
+    Tui(cli::Connection),
     /// The MCP server of the node tools for one task (the node starts it for the harness).
     Mcp(McpArgs),
     /// Make tokens for server.toml, node.toml and cli.toml.
@@ -94,6 +98,7 @@ async fn run(command: Command) -> anyhow::Result<ExitCode> {
         }
         Command::Nodes(connection) => cli::nodes(&connection).await,
         Command::Task(task) => cli::task(task).await,
+        Command::Tui(connection) => tui::run(&connection).await,
         Command::Mcp(args) => {
             let link = nh_node::mcp::Link {
                 url: std::env::var("NEOHAR_LOCAL_URL").context("NEOHAR_LOCAL_URL is not set")?,

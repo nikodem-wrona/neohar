@@ -130,13 +130,13 @@ struct CliConfig {
     app_id: Option<String>,
 }
 
-struct Target {
-    url: String,
+pub(crate) struct Target {
+    pub(crate) url: String,
     token: String,
     app_id: String,
 }
 
-fn target(connection: &Connection) -> anyhow::Result<Target> {
+pub(crate) fn target(connection: &Connection) -> anyhow::Result<Target> {
     let path = dirs::config().join("cli.toml");
     let config: CliConfig = match std::fs::read_to_string(&path) {
         Ok(text) => toml::from_str(&text).with_context(|| format!("{}", path.display()))?,
@@ -162,7 +162,7 @@ fn target(connection: &Connection) -> anyhow::Result<Target> {
     Ok(Target { url, token, app_id })
 }
 
-async fn connect(target: &Target) -> anyhow::Result<Client> {
+pub(crate) async fn connect(target: &Target) -> anyhow::Result<Client> {
     Ok(Client::connect(&target.url, &target.token, &target.app_id).await?)
 }
 
@@ -567,7 +567,7 @@ fn print_result(detail: &TaskDetail) {
 }
 
 /// A time of the protocol as local `HH:MM:SS`.
-fn time(text: &str) -> String {
+pub(crate) fn time(text: &str) -> String {
     text.parse::<jiff::Timestamp>()
         .map(|ts| {
             ts.to_zoned(jiff::tz::TimeZone::system())
