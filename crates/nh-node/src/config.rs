@@ -287,6 +287,17 @@ impl NodeConfig {
 mod tests {
     use super::*;
 
+    /// An absolute path on this platform.
+    const PROJECT: &str = if cfg!(windows) {
+        r"C:\Users\n\neohar"
+    } else {
+        "/Users/n/neohar"
+    };
+
+    fn good() -> String {
+        GOOD.replace("{PROJECT}", PROJECT)
+    }
+
     const GOOD: &str = r#"
 id = "mac-1"
 description = "Main MacBook"
@@ -298,28 +309,26 @@ token = "nh_fedcba9876543210"
 
 [[projects]]
 id = "neohar"
-path = "/Users/n/neohar"
+path = '{PROJECT}'
 description = "This repository"
 "#;
 
     #[test]
     fn reads_a_good_file() {
-        let config = NodeConfig::parse(GOOD).unwrap();
+        let config = NodeConfig::parse(&good()).unwrap();
         assert_eq!(config.listen, "tailnet:7710");
         assert_eq!(config.url(), "http://mac-1:7710");
         assert_eq!(config.profiles.default, "edit-in-folder");
-        assert_eq!(
-            config.project("neohar").unwrap().path,
-            Path::new("/Users/n/neohar")
-        );
+        assert_eq!(config.project("neohar").unwrap().path, Path::new(PROJECT));
         assert_eq!(config.harnesses.claude, Path::new("claude"));
     }
 
     #[test]
     fn refuses_bad_files() {
-        assert!(NodeConfig::parse(&GOOD.replace("nh_0123456789abcdef", "short")).is_err());
-        assert!(NodeConfig::parse(&GOOD.replace("/Users/n/neohar", "neohar")).is_err());
-        assert!(NodeConfig::parse(&format!("{GOOD}\nunknown = 1\n")).is_err());
-        assert!(NodeConfig::parse(&GOOD.replace("mac-1", "mac 1")).is_err());
+        let good = good();
+        assert!(NodeConfig::parse(&good.replace("nh_0123456789abcdef", "short")).is_err());
+        assert!(NodeConfig::parse(&good.replace(PROJECT, "neohar")).is_err());
+        assert!(NodeConfig::parse(&format!("{good}\nunknown = 1\n")).is_err());
+        assert!(NodeConfig::parse(&good.replace("mac-1", "mac 1")).is_err());
     }
 }
