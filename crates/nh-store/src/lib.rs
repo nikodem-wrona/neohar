@@ -11,7 +11,7 @@ use std::path::Path;
 
 use rusqlite::Connection;
 
-pub use node::{NewTask, NodeStore, StoredTask};
+pub use node::{AnswerResult, NewTask, NodeStore, StoredTask};
 pub use server::{Applied, NodeRecord, OutboxRow, ServerStore};
 
 /// The errors of a store.

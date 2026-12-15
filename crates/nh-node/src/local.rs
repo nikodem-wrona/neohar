@@ -1,0 +1,131 @@
+//! The local listener of the node tools: `POST /local/<taskId>` on `127.0.0.1`, called by
+//! `nh mcp --task <taskId>` with the token of that task (protocol section 9).
+
+use std::sync::Arc;
+
+use axum::Router;
+use axum::extract::{Path, State};
+use axum::http::{HeaderMap, StatusCode, header};
+use axum::response::{IntoResponse, Response};
+use axum::routing::post;
+use nh_a2a::ext::Question;
+use nh_a2a::types::TaskState;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use crate::Inner;
+use crate::run::{redact, status, while_working};
+
+/// A call of a node tool.
+#[derive(Debug, Deserialize, Serialize)]
+pub struct ToolCall {
+    pub tool: String,
+    #[serde(default)]
+    pub arguments: Value,
+}
+
+/// The answer to a tool call: the text for the agent.
+#[derive(Debug, Deserialize, Serialize)]
+pub struct ToolResult {
+    pub text: String,
+    #[serde(default)]
+    pub is_error: bool,
+}
+
+pub(crate) fn router(inner: Arc<Inner>) -> Router {
+    Router::new()
+        .route("/local/{task}", post(call))
+        .with_state(inner)
+}
+
+fn result(text: impl Into<String>, is_error: bool) -> Response {
+    axum::Json(ToolResult {
+        text: text.into(),
+        is_error,
+    })
+    .into_response()
+}
+
+async fn call(
+    State(inner): State<Arc<Inner>>,
+    Path(task_id): Path<String>,
+    headers: HeaderMap,
+    axum::Json(call): axum::Json<ToolCall>,
+) -> Response {
+    let expected = inner.tokens().get(&task_id).cloned();
+    let given = headers
+        .get(header::AUTHORIZATION)
+        .and_then(|value| value.to_str().ok());
+    if !expected.is_some_and(|token| nh_a2a::bearer_matches(given, &token)) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let text = |key: &str| {
+        call.arguments
+            .get(key)
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .unwrap_or("")
+            .to_owned()
+    };
+    match call.tool.as_str() {
+        "report_progress" => {
+            let line = nh_runner::clip(&text("text"), 200);
+            if line.is_empty() {
+                return result("Give the text of the progress line.", true);
+            }
+            if inner.progress_due(&task_id)
+                && let Err(error) =
+                    while_working(&inner, &task_id, status(TaskState::Working, Some(&line)))
+            {
+                return result(format!("The node could not store it: {error}"), true);
+            }
+            result("ok", false)
+        }
+        "ask_question" => {
+            let question_text = redact(&text("text"));
+            if question_text.is_empty() {
+                return result("Give the text of the question.", true);
+            }
+            let options = call
+                .arguments
+                .get("options")
+                .and_then(Value::as_array)
+                .map(|list| {
+                    list.iter()
+                        .filter_map(Value::as_str)
+                        .map(redact)
+                        .collect::<Vec<_>>()
+                })
+                .filter(|list| !list.is_empty());
+            let question = Question {
+                question_id: nh_a2a::new_id(),
+                text: question_text,
+                options,
+                asked_at: nh_a2a::now(),
+            };
+            let asked = {
+                let mut store = inner.store();
+                match store.task(&task_id) {
+                    Ok(Some(task)) if task.task.status.state == TaskState::Working => {
+                        store.ask(&task_id, &question).map(|_| true)
+                    }
+                    Ok(_) => Ok(false),
+                    Err(error) => Err(error),
+                }
+            };
+            match asked {
+                Ok(true) => {
+                    inner.push_wake.notify_one();
+                    tracing::info!(%task_id, "the agent asked a question");
+                    result(
+                        "Question sent. End your turn now. The answer comes as your next prompt.",
+                        false,
+                    )
+                }
+                Ok(false) => result("The task is not working now: end your turn.", true),
+                Err(error) => result(format!("The node could not store it: {error}"), true),
+            }
+        }
+        other => result(format!("No tool {other}."), true),
+    }
+}

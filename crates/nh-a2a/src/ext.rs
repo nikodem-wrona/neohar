@@ -39,6 +39,12 @@ pub mod key {
     pub const NODE_ID: &str = "neohar.nodeId";
     /// Event `metadata` of the `SUBMITTED` event: the [`TaskInfo`] of the task.
     pub const TASK: &str = "neohar.task";
+    /// `message.metadata` of an answer: the question it answers.
+    pub const QUESTION_ID: &str = "neohar.questionId";
+    /// `message.metadata` of an answer: the app that answered.
+    pub const ANSWERED_BY: &str = "neohar.answeredBy";
+    /// `message.metadata` of a retry of a `FAILED` task.
+    pub const RETRY: &str = "neohar.retry";
 }
 
 /// The A2A JSON-RPC method names that neohar uses.
@@ -70,6 +76,8 @@ pub mod code {
     pub const NODE_OFFLINE: i64 = -32052;
     /// `neohar.not_allowed`.
     pub const NOT_ALLOWED: i64 = -32053;
+    /// `neohar.busy`: a turn of the task runs now; the server tries again later.
+    pub const BUSY: i64 = -32054;
     /// The app API: no `hello` with a good token.
     pub const UNAUTHORIZED: i64 = -32060;
     /// The app API: no such node.
@@ -96,6 +104,8 @@ pub mod reason {
     pub const NO_PROMPT: &str = "no_prompt";
     /// Ours: a status message that is a progress line.
     pub const PROGRESS: &str = "progress";
+    /// `INPUT_REQUIRED`: an agent question waits for a person.
+    pub const QUESTION: &str = "question";
 }
 
 /// `neohar.origin`: who asked for a task.
@@ -166,4 +176,63 @@ pub fn reason_of(status: &crate::types::TaskStatus) -> Option<&str> {
         .message
         .as_ref()
         .and_then(|message| message.meta_str(key::REASON))
+}
+
+/// The data part of a question (protocol section 6).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QuestionData {
+    pub question_id: String,
+    pub options: Option<Vec<String>>,
+    pub asked_at: String,
+}
+
+/// An open question, read from a status in `INPUT_REQUIRED` with the reason `question`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Question {
+    pub question_id: String,
+    pub text: String,
+    pub options: Option<Vec<String>>,
+    pub asked_at: String,
+}
+
+impl Question {
+    /// The open question of a status, if it has one.
+    pub fn from_status(status: &crate::types::TaskStatus) -> Option<Self> {
+        if status.state != crate::types::TaskState::InputRequired
+            || reason_of(status) != Some(reason::QUESTION)
+        {
+            return None;
+        }
+        let message = status.message.as_ref()?;
+        let data: QuestionData = message
+            .parts
+            .iter()
+            .find_map(|part| part.data.clone())
+            .and_then(|data| serde_json::from_value(data).ok())?;
+        Some(Self {
+            question_id: data.question_id,
+            text: message.text_content(),
+            options: data.options,
+            asked_at: data.asked_at,
+        })
+    }
+
+    /// The status message of a question.
+    pub fn to_message(&self) -> crate::types::Message {
+        let mut message = crate::types::Message::text(crate::types::Role::Agent, self.text.clone());
+        message.parts.push(crate::types::Part::data(
+            serde_json::to_value(QuestionData {
+                question_id: self.question_id.clone(),
+                options: self.options.clone(),
+                asked_at: self.asked_at.clone(),
+            })
+            .unwrap_or_default(),
+        ));
+        message
+            .metadata
+            .insert(key::REASON.into(), reason::QUESTION.into());
+        message
+    }
 }

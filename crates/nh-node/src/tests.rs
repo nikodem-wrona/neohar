@@ -226,3 +226,40 @@ async fn cancels_a_running_task() {
         .unwrap_err();
     assert_eq!(error.code, nh_a2a::ext::code::TASK_NOT_CANCELABLE);
 }
+
+#[cfg(unix)]
+#[tokio::test]
+async fn retries_a_failed_task_in_its_session() {
+    // The first run fails; the retry resumes the session and ends well.
+    let h = start(
+        r#"if [ ! -f .tried ]; then touch .tried; echo '{"type":"result","subtype":"error_during_execution","is_error":true,"result":"The disk is full.","num_turns":1}'; exit 1; fi
+case "$*" in *"--resume sess-1"*) ;; *) echo "no resume: $*" >&2; exit 3;; esac
+echo hi > CONTRIBUTORS"#,
+    )
+    .await;
+    call(&h.url, "SendMessage", new_task_message("neohar"))
+        .await
+        .unwrap();
+    wait_for(&h.url, "task-1", TaskState::Failed).await;
+
+    let mut retry = Message::text(Role::User, "");
+    retry.task_id = Some("task-1".into());
+    retry.metadata.insert(key::RETRY.into(), json!(true));
+    let params = json!({"message": retry});
+    call(&h.url, "SendMessage", params.clone()).await.unwrap();
+    wait_for(&h.url, "task-1", TaskState::Completed).await;
+    assert!(h.project.join("CONTRIBUTORS").exists());
+
+    // A retry of a task that is not FAILED is refused.
+    let error = call(
+        &h.url,
+        "SendMessage",
+        json!({"message": {
+            "messageId": nh_a2a::new_id(), "role": "ROLE_USER", "taskId": "task-1",
+            "parts": [], "metadata": {"neohar.retry": true}
+        }}),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(error.code, nh_a2a::ext::code::INVALID_REQUEST);
+}

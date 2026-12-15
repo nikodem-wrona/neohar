@@ -36,6 +36,31 @@ pub enum TaskCommand {
     Show(ShowArgs),
     /// Cancel a task. The node kills the harness.
     Cancel(TaskArg),
+    /// Answer the open question of a task. The agent continues with the answer.
+    Answer(AnswerArgs),
+    /// Run a FAILED task again: resume its session with "continue" or with your text.
+    Retry(RetryArgs),
+}
+
+#[derive(Args)]
+pub struct AnswerArgs {
+    #[command(flatten)]
+    connection: Connection,
+    /// <node>/<taskId>
+    task: String,
+    /// The answer. A number picks one of the options of the question.
+    #[arg(required = true, num_args = 1..)]
+    text: Vec<String>,
+}
+
+#[derive(Args)]
+pub struct RetryArgs {
+    #[command(flatten)]
+    connection: Connection,
+    /// <node>/<taskId>
+    task: String,
+    /// What to tell the agent; default "continue".
+    text: Vec<String>,
 }
 
 #[derive(Args)]
@@ -197,7 +222,9 @@ pub async fn task(command: TaskCommand) -> anyhow::Result<ExitCode> {
                         "{reference} (queued: {} does not answer; the server sends the task when it is back)",
                         created.node
                     ),
-                    Delivery::Failed => println!("{reference} (the node refused the task)"),
+                    Delivery::Failed | Delivery::AlreadyAnswered => {
+                        println!("{reference} (the node refused the task)")
+                    }
                 }
                 return Ok(ExitCode::SUCCESS);
             }
@@ -262,6 +289,63 @@ pub async fn task(command: TaskCommand) -> anyhow::Result<ExitCode> {
             printer.print(&detail);
             Ok(exit_code(detail.row.state))
         }
+        TaskCommand::Answer(args) => {
+            let client = connect(&target(&args.connection)?).await?;
+            let (node, id) = split_ref(&args.task)?;
+            let detail = client.task(node, id).await?;
+            let Some(question) = detail.question else {
+                bail!(
+                    "the task has no open question (it is {})",
+                    detail.row.state.short()
+                );
+            };
+            let mut text = args.text.join(" ");
+            // "2" picks the second option.
+            if let (Ok(number), Some(options)) = (text.trim().parse::<usize>(), &question.options)
+                && let Some(option) = number.checked_sub(1).and_then(|i| options.get(i))
+            {
+                text = option.clone();
+            }
+            let delivered = client
+                .answer(&nh_a2a::app::AnswerTask {
+                    node: node.to_owned(),
+                    task_id: id.to_owned(),
+                    question_id: question.question_id,
+                    text: text.clone(),
+                    request_id: Some(nh_a2a::new_id()),
+                })
+                .await?;
+            match delivered.delivery {
+                Delivery::Delivered => println!("Answered: {text}"),
+                Delivery::Queued => {
+                    println!("Queued: {node} does not answer now; the server sends it later.")
+                }
+                Delivery::AlreadyAnswered => println!("The question has an answer already."),
+                Delivery::Failed => println!("The node refused the answer."),
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        TaskCommand::Retry(args) => {
+            let client = connect(&target(&args.connection)?).await?;
+            let (node, id) = split_ref(&args.task)?;
+            let text = args.text.join(" ");
+            let delivered = client
+                .retry(&nh_a2a::app::RetryTask {
+                    node: node.to_owned(),
+                    task_id: id.to_owned(),
+                    text: (!text.is_empty()).then_some(text),
+                    request_id: Some(nh_a2a::new_id()),
+                })
+                .await?;
+            match delivered.delivery {
+                Delivery::Delivered => println!("Retried."),
+                Delivery::Queued => println!("Queued: {node} does not answer now."),
+                Delivery::Failed | Delivery::AlreadyAnswered => {
+                    println!("The node refused the retry.")
+                }
+            }
+            Ok(ExitCode::SUCCESS)
+        }
         TaskCommand::Cancel(arg) => {
             let client = connect(&target(&arg.connection)?).await?;
             let (node, id) = split_ref(&arg.task)?;
@@ -269,7 +353,9 @@ pub async fn task(command: TaskCommand) -> anyhow::Result<ExitCode> {
             match delivered.delivery {
                 Delivery::Delivered => println!("Canceled."),
                 Delivery::Queued => println!("Queued: the node does not answer now."),
-                Delivery::Failed => println!("The node did not cancel the task (it has ended)."),
+                Delivery::Failed | Delivery::AlreadyAnswered => {
+                    println!("The node did not cancel the task (it has ended).")
+                }
             }
             Ok(ExitCode::SUCCESS)
         }
@@ -359,6 +445,8 @@ struct Printer {
     /// The CLI made the task: show `SUBMITTED` also when the first read finds a later state.
     from_start: bool,
     header: bool,
+    /// The question that the printer showed the hint for.
+    asked: Option<String>,
     state: Option<TaskState>,
     queued: Option<bool>,
     history: usize,
@@ -402,6 +490,30 @@ impl Printer {
         }
         for message in detail.task.history.iter().skip(self.history) {
             println!("{}", message_line(message));
+            if let Some(options) = message
+                .parts
+                .iter()
+                .find_map(|part| part.data.as_ref())
+                .and_then(|data| data.get("options"))
+                .and_then(Value::as_array)
+            {
+                for (number, option) in options.iter().enumerate() {
+                    println!(
+                        "            {}. {}",
+                        number + 1,
+                        option.as_str().unwrap_or("")
+                    );
+                }
+            }
+        }
+        if let Some(question) = &detail.question
+            && self.asked.as_deref() != Some(question.question_id.as_str())
+        {
+            self.asked = Some(question.question_id.clone());
+            println!(
+                "          Answer with: nh task answer {}/{} <text>",
+                row.node, row.task_id
+            );
         }
         self.history = self.history.max(detail.task.history.len());
         if row.state.is_final() && !self.result {

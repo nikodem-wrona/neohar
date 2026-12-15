@@ -11,17 +11,18 @@ use nh_a2a::ext::{
     GetEventsRequest, GetEventsResponse, Origin, TaskInfo, code, key, method, profile, reason,
 };
 use nh_a2a::rpc::{self, Error as RpcError};
+use nh_a2a::types::Message;
 use nh_a2a::types::{
     CancelTaskRequest, GetTaskRequest, SendMessageRequest, SendMessageResponse, Task,
 };
-use nh_store::NewTask;
+use nh_store::{AnswerResult, NewTask};
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
 use crate::{Inner, authorized, failed_status, run};
 
-/// The profiles that slice 1 can run. The other two come with slice 2.
-const SUPPORTED_PROFILES: &[&str] = &[profile::EDIT_IN_FOLDER];
+/// The profiles that the node can run.
+const SUPPORTED_PROFILES: &[&str] = &[profile::READ_ONLY, profile::EDIT_IN_FOLDER, profile::FULL];
 
 pub(crate) async fn handle(
     State(inner): State<Arc<Inner>>,
@@ -77,15 +78,19 @@ fn task_value(task: &Task) -> Result<Value, RpcError> {
     serde_json::to_value(SendMessageResponse::Task(task.clone())).map_err(internal)
 }
 
-/// Starts a task (protocol section 4). A message with a `taskId` (an answer, a retry, an agent
-/// message) comes with slice 2.
+/// Starts a task (protocol section 4), or answers a question (section 6), or retries a failed
+/// task.
 async fn send_message(inner: &Arc<Inner>, request: SendMessageRequest) -> Result<Value, RpcError> {
     let message = request.message;
-    if message.task_id.is_some() {
-        return Err(RpcError::new(
-            code::UNSUPPORTED_OPERATION,
-            "messages to a running task come with slice 2",
-        ));
+    if let Some(task_id) = message.task_id.clone() {
+        // The turn that asked the question can still be ending: wait for it a little.
+        for _ in 0..300 {
+            if !inner.running().contains_key(&task_id) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        return to_task(inner, &task_id, message);
     }
     // A message that the node has seen: the task as it is now (D09 rule 5).
     let seen = inner
@@ -148,7 +153,7 @@ async fn send_message(inner: &Arc<Inner>, request: SendMessageRequest) -> Result
             reason::BAD_PROFILE,
             format!("The profile {profile:?} is not allowed on {}.", config.id),
         ))
-    } else if project.is_none() {
+    } else if project.is_none() && !(profile == profile::READ_ONLY && project_id.is_none()) {
         Some((
             reason::BAD_PROJECT,
             format!(
@@ -181,7 +186,10 @@ async fn send_message(inner: &Arc<Inner>, request: SendMessageRequest) -> Result
         origin,
         created_at: nh_a2a::now(),
     };
-    let folder = project.map(|project| project.path.to_string_lossy().into_owned());
+    // A read-only task with no project runs in the home folder and may read every project.
+    let folder = project
+        .map(|project| project.path.to_string_lossy().into_owned())
+        .or_else(|| std::env::var("HOME").ok());
     let (mut task, _) = inner
         .store()
         .create_task(NewTask {
@@ -207,8 +215,141 @@ async fn send_message(inner: &Arc<Inner>, request: SendMessageRequest) -> Result
     }
 
     tracing::info!(%task_id, project = project_id.as_deref().unwrap_or(""), "task submitted");
-    run::start(inner.clone(), task_id);
+    run::start(
+        inner.clone(),
+        task_id,
+        run::Turn {
+            prompt,
+            resume: false,
+        },
+    );
     task_value(&task)
+}
+
+/// A message to a task that exists: an answer to its question, or a retry.
+fn to_task(inner: &Arc<Inner>, task_id: &str, message: Message) -> Result<Value, RpcError> {
+    let stored = inner
+        .store()
+        .task(task_id)
+        .map_err(internal)?
+        .ok_or_else(|| RpcError::new(code::TASK_NOT_FOUND, "no such task"))?;
+    // A message that the node has seen: the task as it is now.
+    if inner
+        .store()
+        .seen_message(&message.message_id)
+        .map_err(internal)?
+        .is_some()
+    {
+        return task_value(&stored.task);
+    }
+    let text = message.text_content();
+    if let Some(question_id) = message.meta_str(key::QUESTION_ID) {
+        let answered_by = message.meta_str(key::ANSWERED_BY).unwrap_or("unknown");
+        if inner.running().contains_key(task_id) {
+            return Err(RpcError::new(
+                code::BUSY,
+                "the task runs a turn now; try again when it waits",
+            ));
+        }
+        let result = inner
+            .store()
+            .answer(
+                task_id,
+                question_id,
+                &redact(&text),
+                answered_by,
+                &message.message_id,
+            )
+            .map_err(internal)?;
+        match result {
+            AnswerResult::AlreadyAnswered => {
+                return Err(RpcError::new(
+                    code::ALREADY_ANSWERED,
+                    "the question has an answer already",
+                ));
+            }
+            AnswerResult::NoQuestion => {
+                return Err(RpcError::new(code::INVALID_PARAMS, "no such question"));
+            }
+            AnswerResult::Stored => {}
+        }
+        let question = stored
+            .task
+            .history
+            .iter()
+            .rev()
+            .find_map(|m| {
+                let status = nh_a2a::types::TaskStatus {
+                    state: nh_a2a::types::TaskState::InputRequired,
+                    message: Some(m.clone()),
+                    timestamp: None,
+                };
+                nh_a2a::ext::Question::from_status(&status).filter(|q| q.question_id == question_id)
+            })
+            .map(|q| q.text)
+            .unwrap_or_default();
+        tracing::info!(%task_id, "answer stored; the harness resumes");
+        run::start(
+            inner.clone(),
+            task_id.to_owned(),
+            run::Turn {
+                prompt: format!(
+                    "The person answered your question.\nQuestion: {question}\nAnswer: {text}"
+                ),
+                resume: true,
+            },
+        );
+    } else if message.metadata.get(key::RETRY).and_then(Value::as_bool) == Some(true) {
+        if stored.task.status.state != nh_a2a::types::TaskState::Failed {
+            return Err(RpcError::new(
+                code::INVALID_REQUEST,
+                format!(
+                    "only a FAILED task can be retried; this one is {}",
+                    stored.task.status.state.short()
+                ),
+            ));
+        }
+        inner
+            .store()
+            .mark_seen(&message.message_id, task_id)
+            .map_err(internal)?;
+        // With a session: resume it. Without one: run the first prompt again.
+        let (prompt, resume) = if stored.session_id.is_some() {
+            let text = text.trim();
+            (
+                if text.is_empty() {
+                    "continue".to_owned()
+                } else {
+                    text.to_owned()
+                },
+                true,
+            )
+        } else {
+            (stored.info.prompt.clone(), false)
+        };
+        tracing::info!(%task_id, resume, "task retried");
+        run::start(
+            inner.clone(),
+            task_id.to_owned(),
+            run::Turn { prompt, resume },
+        );
+    } else {
+        return Err(RpcError::new(
+            code::UNSUPPORTED_OPERATION,
+            "messages between agents come with slice 7",
+        ));
+    }
+    let task = inner
+        .store()
+        .task(task_id)
+        .map_err(internal)?
+        .map(|stored| stored.task)
+        .ok_or_else(|| RpcError::new(code::TASK_NOT_FOUND, "no such task"))?;
+    task_value(&task)
+}
+
+fn redact(text: &str) -> String {
+    nh_redact::redact(text).into_owned()
 }
 
 fn get_task(inner: &Arc<Inner>, request: GetTaskRequest) -> Result<Value, RpcError> {
@@ -238,6 +379,20 @@ async fn cancel_task(inner: &Arc<Inner>, request: CancelTaskRequest) -> Result<V
         ));
     }
     let switch = inner.running().get(&request.id).cloned();
+    if switch.is_none() {
+        // No turn runs (for example a task that waits for an answer): cancel it here.
+        inner
+            .store()
+            .set_status(
+                &request.id,
+                run::status(
+                    nh_a2a::types::TaskState::Canceled,
+                    Some("Canceled by a person."),
+                ),
+            )
+            .map_err(internal)?;
+        inner.push_wake.notify_one();
+    }
     if let Some(switch) = switch {
         let _ = switch.send(true);
         for _ in 0..50 {

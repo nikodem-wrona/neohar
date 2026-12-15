@@ -27,11 +27,13 @@ nh-redact.workspace = true
 nh-server.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-tokio.workspace = true
+tokio = { workspace = true, features = ["io-std"] }
 toml.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 
 [dev-dependencies]
 reqwest.workspace = true
+nh-a2a.workspace = true
+nh-client.workspace = true
 tempfile.workspace = true

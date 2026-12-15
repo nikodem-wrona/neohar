@@ -21,7 +21,19 @@ pub use git::{Change, ChangedFile, Snapshot};
 
 /// The rule text that every run gets (protocol section 10).
 pub const RULES: &str = "You run as a task of neohar, without a person at the terminal. \
-Work only in the current folder. When you are done, end with a short summary of what you changed.";
+Work only in the current folder. Call report_progress with a short line when you start a new \
+step. When you need a person, call ask_question and then end your turn. When you delegate, end \
+your turn after delegate_task. When you are done, end with a short summary of what you changed.";
+
+/// The MCP server of the node for one task: `nh mcp --task <taskId>` (protocol section 9).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct McpServer {
+    pub command: PathBuf,
+    pub args: Vec<String>,
+    pub env: Vec<(String, String)>,
+    /// The tool names, without the `mcp__neohar__` prefix.
+    pub tools: Vec<String>,
+}
 
 /// What a run needs.
 #[derive(Clone, Debug)]
@@ -33,6 +45,10 @@ pub struct RunRequest {
     pub profile: String,
     /// The harness session to resume, if any.
     pub resume: Option<String>,
+    /// More folders that the agent may read (a `read-only` task with no project).
+    pub extra_dirs: Vec<PathBuf>,
+    /// The tools of the node, if the node gives them.
+    pub mcp: Option<McpServer>,
 }
 
 /// What a run tells while it runs.

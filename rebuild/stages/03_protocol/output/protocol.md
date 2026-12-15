@@ -210,6 +210,8 @@ At `COMPLETED` the task has one artifact with `name: "result"`:
 2. returns `neohar.already_answered` (section 12) when the question has an answer;
 3. else stores the answer, sets `WORKING`, and resumes the harness with the answer as the prompt.
 
+While a turn of the task still runs (the agent asked and has not ended its turn yet), the node waits up to 30 s, then answers `neohar.busy` (section 12); the server keeps the answer in its outbox and sends it again. The prompt of the resume is `The person answered your question.\nQuestion: <question>\nAnswer: <answer>`.
+
 ## 7. Messages between agents
 
 `send_message(taskRef, text)` from an agent becomes `SendMessage` to the node that owns the task, with `taskId` set, `role: ROLE_AGENT`, and `metadata: {"neohar.kind": "agent_message", "neohar.from": "<node>/<taskId>"}`. The receiving node stores it in the task's inbox and adds every unread inbox message to the prompt of the next resume. It never interrupts a running turn and never changes the state.
@@ -234,7 +236,7 @@ Result: `{"events": [{"seq", "taskId", "event": <StreamResponse>}], "lastSeq": 1
 
 ## 9. Agent tools (MCP) and the registry
 
-Each harness gets the MCP server `nh mcp --task <taskId>` (stdio), which talks to its node over a local socket. For `agy`, if MCP cannot load, the adapter uses `--json-schema` instead (section 10).
+Each harness gets the MCP server `nh mcp --task <taskId>` (stdio), which talks to its node over a local socket. In slice 2 the socket is an HTTP listener of the node on `127.0.0.1` with a random port: the node gives `nh mcp` the address in `NEOHAR_LOCAL_URL` and a token for this task only in `NEOHAR_TASK_TOKEN`, and `nh mcp` sends each tool call as `POST /local/<taskId>` `{tool, arguments}` with that token. The token stops working when the node restarts. For `agy`, if MCP cannot load, the adapter uses `--json-schema` instead (section 10).
 
 | Tool | Input | Output | Does |
 |---|---|---|---|
@@ -288,7 +290,7 @@ JSON-RPC 2.0 over `ws://pi:7700/app`; the first frame is `{"method": "hello", "p
 
 Server notifications: `{"method": "changed", "params": {"topic", "id", "version"}}`. The app then reads what changed; the server sends no partial state. Each `tasks.*` write carries a client `requestId`; a repeat returns the first answer.
 
-`hello` answers `{serverVersion}`. `tasks.list` also takes `limit` (default 50) and returns `{tasks, nextCursor}`. `tasks.get` returns `{row, prompt, task, version}`, where `version` is the `seq` of the last event that the replica applied to the task. `delivery` can also be `failed`: the node refused the message, and the server does not retry it.
+`hello` answers `{serverVersion}`. `tasks.list` also takes `limit` (default 50) and returns `{tasks, nextCursor}`. `tasks.get` returns `{row, prompt, task, version}`, where `version` is the `seq` of the last event that the replica applied to the task. `delivery` can also be `failed`: the node refused the message, and the server does not retry it. `tasks.get` also returns `question`, the open question (`{questionId, text, options, askedAt}`), or `null`.
 
 **APNs** (with the native apps, [D11](../../../decisions/D11-terminal-ui-first.md)) goes to every registered device for: a new question, a task that ended (`COMPLETED`, `FAILED`, `REJECTED`), and a node that stayed offline with tasks in the outbox for more than one hour.
 
@@ -302,3 +304,4 @@ Server notifications: `{"method": "changed", "params": {"topic", "id", "version"
 | -32053 | `neohar.not_allowed` | a project, profile or harness that the card does not allow |
 | -32060 | `neohar.unauthorized` | app API: a first frame that is not `hello` with a known app token; the server closes the connection |
 | -32061 | `neohar.unknown_node` | app API: a node that is not in `server.toml` |
+| -32054 | `neohar.busy` | an answer that comes while a turn of the task still runs; the server tries again |

@@ -13,10 +13,10 @@ use axum::extract::ws::{Message as WsMessage, WebSocket, WebSocketUpgrade};
 use axum::response::Response;
 use futures_util::{SinkExt, StreamExt};
 use nh_a2a::app::{
-    CreateTask, Created, Delivered, Delivery, Hello, ListTasks, Subscribe, TaskDetail, TaskRef,
-    Welcome, method, topic,
+    AnswerTask, CreateTask, Created, Delivered, Delivery, Hello, ListTasks, RetryTask, Subscribe,
+    TaskDetail, TaskRef, Welcome, method, topic,
 };
-use nh_a2a::ext::{Origin, TaskInfo, code, key, method as a2a};
+use nh_a2a::ext::{Origin, Question, TaskInfo, code, key, method as a2a};
 use nh_a2a::rpc::{self, Error as RpcError};
 use nh_a2a::types::{Message, Role};
 use serde::de::DeserializeOwned;
@@ -203,15 +203,19 @@ async fn call(
             let Some((row, prompt, task, version)) = found else {
                 return Err(RpcError::new(code::TASK_NOT_FOUND, "no such task"));
             };
+            let question = Question::from_status(&task.status);
             to_value(&TaskDetail {
                 row,
                 prompt,
                 task,
                 version,
+                question,
             })
         }
         method::TASKS_CREATE => create(inner, app, parse(params)?).await,
         method::TASKS_CANCEL => cancel(inner, parse(params)?).await,
+        method::TASKS_ANSWER => answer(inner, app, parse(params)?).await,
+        method::TASKS_RETRY => retry(inner, parse(params)?).await,
         method::SUBSCRIBE => {
             let subscribe: Subscribe = parse(params)?;
             topics.extend(subscribe.topics);
@@ -339,6 +343,119 @@ async fn cancel(inner: &Arc<Inner>, task: TaskRef) -> Result<Value, RpcError> {
     let delivery = send_now(inner, &message_id, &task.node).await;
     let result = to_value(&Delivered { delivery })?;
     if let Some(request_id) = &task.request_id {
+        inner
+            .store()
+            .put_request_result(request_id, &result)
+            .map_err(internal)?;
+    }
+    Ok(result)
+}
+
+/// `tasks.answer`: a delivery record, then `SendMessage` with the answer through the outbox
+/// (protocol section 6). The first answer wins; a second one gets `already_answered`.
+async fn answer(inner: &Arc<Inner>, app: &str, answer: AnswerTask) -> Result<Value, RpcError> {
+    known_node(inner, &answer.node)?;
+    if let Some(first) = repeated(inner, answer.request_id.as_deref())? {
+        return Ok(first);
+    }
+    let found = inner
+        .store()
+        .task(&answer.node, &answer.task_id)
+        .map_err(internal)?;
+    let Some((_, _, task, _)) = found else {
+        return Err(RpcError::new(code::TASK_NOT_FOUND, "no such task"));
+    };
+    let open = inner
+        .store()
+        .answer_open(&answer.node, &answer.task_id, &answer.question_id)
+        .map_err(internal)?;
+    let asked = Question::from_status(&task.status)
+        .is_some_and(|question| question.question_id == answer.question_id);
+    let result = if open || !asked {
+        to_value(&Delivered {
+            delivery: Delivery::AlreadyAnswered,
+        })?
+    } else {
+        let mut message = Message::text(Role::User, answer.text.clone());
+        message.task_id = Some(answer.task_id.clone());
+        message.context_id = Some(task.context_id.clone());
+        message
+            .metadata
+            .insert(key::QUESTION_ID.into(), json!(answer.question_id));
+        message.metadata.insert(key::ANSWERED_BY.into(), json!(app));
+        {
+            let store = inner.store();
+            store
+                .answer_add(
+                    &message.message_id,
+                    &answer.node,
+                    &answer.task_id,
+                    &answer.question_id,
+                    &answer.text,
+                    app,
+                )
+                .map_err(internal)?;
+            store
+                .outbox_add(
+                    &message.message_id,
+                    &answer.node,
+                    Some(&answer.task_id),
+                    a2a::SEND_MESSAGE,
+                    &sync::send_message_params(&message),
+                )
+                .map_err(internal)?;
+        }
+        let delivery = send_now(inner, &message.message_id, &answer.node).await;
+        to_value(&Delivered { delivery })?
+    };
+    if let Some(request_id) = &answer.request_id {
+        inner
+            .store()
+            .put_request_result(request_id, &result)
+            .map_err(internal)?;
+    }
+    Ok(result)
+}
+
+/// `tasks.retry`: `SendMessage` with `neohar.retry` to a `FAILED` task.
+async fn retry(inner: &Arc<Inner>, retry: RetryTask) -> Result<Value, RpcError> {
+    known_node(inner, &retry.node)?;
+    if let Some(first) = repeated(inner, retry.request_id.as_deref())? {
+        return Ok(first);
+    }
+    let found = inner
+        .store()
+        .task(&retry.node, &retry.task_id)
+        .map_err(internal)?;
+    let Some((row, _, task, _)) = found else {
+        return Err(RpcError::new(code::TASK_NOT_FOUND, "no such task"));
+    };
+    if row.state != nh_a2a::types::TaskState::Failed {
+        return Err(RpcError::new(
+            code::INVALID_REQUEST,
+            format!(
+                "only a FAILED task can be retried; this one is {}",
+                row.state.short()
+            ),
+        ));
+    }
+    let mut message = Message::text(Role::User, retry.text.clone().unwrap_or_default());
+    message.task_id = Some(retry.task_id.clone());
+    message.context_id = Some(task.context_id.clone());
+    message.metadata.insert(key::RETRY.into(), json!(true));
+    inner
+        .store()
+        .outbox_add(
+            &message.message_id,
+            &retry.node,
+            Some(&retry.task_id),
+            a2a::SEND_MESSAGE,
+            &sync::send_message_params(&message),
+        )
+        .map_err(internal)?;
+    let delivery = send_now(inner, &message.message_id, &retry.node).await;
+    let result = to_value(&Delivered { delivery })?;
+    if let Some(request_id) = &retry.request_id {
         inner
             .store()
             .put_request_result(request_id, &result)

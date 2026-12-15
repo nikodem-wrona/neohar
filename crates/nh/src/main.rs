@@ -32,6 +32,8 @@ enum Command {
     /// Send, list, show and cancel tasks.
     #[command(subcommand)]
     Task(cli::TaskCommand),
+    /// The MCP server of the node tools for one task (the node starts it for the harness).
+    Mcp(McpArgs),
     /// Make tokens for server.toml, node.toml and cli.toml.
     #[command(subcommand)]
     Token(TokenCommand),
@@ -42,6 +44,13 @@ struct ConfigArg {
     /// The config file; default: server.toml or node.toml in the config folder of neohar.
     #[arg(long)]
     config: Option<PathBuf>,
+}
+
+#[derive(Args)]
+struct McpArgs {
+    /// The task that the tools act on.
+    #[arg(long)]
+    task: String,
 }
 
 #[derive(Subcommand)]
@@ -85,6 +94,17 @@ async fn run(command: Command) -> anyhow::Result<ExitCode> {
         }
         Command::Nodes(connection) => cli::nodes(&connection).await,
         Command::Task(task) => cli::task(task).await,
+        Command::Mcp(args) => {
+            let link = nh_node::mcp::Link {
+                url: std::env::var("NEOHAR_LOCAL_URL").context("NEOHAR_LOCAL_URL is not set")?,
+                token: std::env::var("NEOHAR_TASK_TOKEN")
+                    .context("NEOHAR_TASK_TOKEN is not set")?,
+                task_id: args.task,
+            };
+            let stdin = tokio::io::BufReader::new(tokio::io::stdin());
+            nh_node::mcp::serve(link, stdin, tokio::io::stdout()).await?;
+            Ok(ExitCode::SUCCESS)
+        }
         Command::Token(TokenCommand::New) => {
             println!("{}", new_token()?);
             Ok(ExitCode::SUCCESS)
@@ -143,6 +163,9 @@ async fn node(config: Option<PathBuf>) -> anyhow::Result<()> {
     let node = nh_node::Node::open(config, &db)
         .await
         .with_context(|| format!("could not open {}", db.display()))?;
+    if let Ok(program) = std::env::current_exe() {
+        node.set_mcp_command(program);
+    }
     let listener = tokio::net::TcpListener::bind(addr)
         .await
         .with_context(|| format!("could not listen on {addr}"))?;

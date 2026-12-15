@@ -198,6 +198,14 @@ impl Client {
         .await
     }
 
+    pub async fn answer(&self, answer: &nh_a2a::app::AnswerTask) -> Result<Delivered, Error> {
+        self.call(method::TASKS_ANSWER, answer).await
+    }
+
+    pub async fn retry(&self, retry: &nh_a2a::app::RetryTask) -> Result<Delivered, Error> {
+        self.call(method::TASKS_RETRY, retry).await
+    }
+
     pub async fn subscribe(&self, topics: Vec<String>) -> Result<(), Error> {
         let _: Value = self.call(method::SUBSCRIBE, &Subscribe { topics }).await?;
         Ok(())

@@ -6,14 +6,16 @@
 
 mod card;
 pub mod config;
+mod local;
+pub mod mcp;
 mod push;
 mod rpc;
 mod run;
 
 use std::collections::HashMap;
 use std::net::SocketAddr;
-use std::path::Path;
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 use axum::Router;
 use axum::extract::State;
@@ -54,6 +56,14 @@ pub(crate) struct Inner {
     /// Wakes the pusher when the log has a new event.
     pub(crate) push_wake: Notify,
     pub(crate) http: reqwest::Client,
+    /// The program of `nh mcp`; without it, agents get no node tools.
+    pub(crate) mcp_command: OnceLock<PathBuf>,
+    /// `http://127.0.0.1:<port>`: the local listener of the node tools.
+    pub(crate) local_url: OnceLock<String>,
+    /// The token of the node tools of each task that runs now.
+    pub(crate) task_tokens: Mutex<HashMap<String, String>>,
+    /// The time of the last progress event of each task.
+    pub(crate) last_progress: Mutex<HashMap<String, std::time::Instant>>,
 }
 
 impl Inner {
@@ -62,6 +72,29 @@ impl Inner {
         self.store
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    pub(crate) fn tokens(&self) -> MutexGuard<'_, HashMap<String, String>> {
+        self.task_tokens
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// Whether a progress event of the task may go out now (at most one every 5 s), and
+    /// records it when it may.
+    pub(crate) fn progress_due(&self, task_id: &str) -> bool {
+        let mut last = self
+            .last_progress
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let now = std::time::Instant::now();
+        let due = last
+            .get(task_id)
+            .is_none_or(|at| now.duration_since(*at) >= run::PROGRESS_EVERY);
+        if due {
+            last.insert(task_id.to_owned(), now);
+        }
+        due
     }
 
     pub(crate) fn running(&self) -> MutexGuard<'_, HashMap<String, watch::Sender<bool>>> {
@@ -119,6 +152,10 @@ impl Node {
                     .timeout(std::time::Duration::from_secs(15))
                     .build()
                     .unwrap_or_default(),
+                mcp_command: OnceLock::new(),
+                local_url: OnceLock::new(),
+                task_tokens: Mutex::new(HashMap::new()),
+                last_progress: Mutex::new(HashMap::new()),
             }),
         };
         node.recover()?;
@@ -149,9 +186,27 @@ impl Node {
     }
 
     /// Serves on `listener` and pushes events to the server until the task is dropped.
+    /// Gives agents the node tools through `<program> mcp --task <taskId>`. The `nh` binary
+    /// gives its own path.
+    pub fn set_mcp_command(&self, program: PathBuf) {
+        let _ = self.inner.mcp_command.set(program);
+    }
+
     pub async fn serve(self, listener: TcpListener) -> Result<(), Error> {
         let addr: SocketAddr = listener.local_addr()?;
         tracing::info!(%addr, node = %self.inner.config.id, "node listens");
+        // The node tools listen on 127.0.0.1 only, with a token for each task.
+        let local = TcpListener::bind("127.0.0.1:0").await?;
+        let _ = self
+            .inner
+            .local_url
+            .set(format!("http://{}", local.local_addr()?));
+        let local_router = local::router(self.inner.clone());
+        tokio::spawn(async move {
+            if let Err(error) = axum::serve(local, local_router).await {
+                tracing::error!(%error, "the listener of the node tools stopped");
+            }
+        });
         tokio::spawn(push::run(self.inner.clone()));
         axum::serve(listener, self.router()).await?;
         Ok(())

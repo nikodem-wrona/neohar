@@ -332,15 +332,25 @@ async fn deliver_inner(inner: &Inner, row: &OutboxRow) -> Delivery {
     let store_result = match call_node(inner, &row.node_id, &row.method, row.params.clone()).await {
         Ok(Ok(_)) => {
             tracing::info!(node = %row.node_id, method = %row.method, "outbox message delivered");
-            inner
-                .store()
+            let store = inner.store();
+            let _ = store.answer_state(&row.message_id, "delivered");
+            store
                 .outbox_done(row.id, true, None)
                 .map(|()| Delivery::Delivered)
+        }
+        Ok(Err(error)) if error.code == code::BUSY => retry(inner, row, &error.message),
+        Ok(Err(error)) if error.code == code::ALREADY_ANSWERED => {
+            let store = inner.store();
+            let _ = store.answer_state(&row.message_id, "already_answered");
+            store
+                .outbox_done(row.id, false, Some(&error.to_string()))
+                .map(|()| Delivery::AlreadyAnswered)
         }
         Ok(Err(error)) => {
             tracing::warn!(node = %row.node_id, method = %row.method, %error, "the node refused an outbox message");
             let store = inner.store();
             let result = store.outbox_done(row.id, false, Some(&error.to_string()));
+            let _ = store.answer_state(&row.message_id, "failed");
             if row.method == method::SEND_MESSAGE
                 && let Some(task_id) = &row.task_id
             {
@@ -348,17 +358,7 @@ async fn deliver_inner(inner: &Inner, row: &OutboxRow) -> Delivery {
             }
             result.map(|()| Delivery::Failed)
         }
-        Err(error) => {
-            let wait = OUTBOX_MIN
-                .saturating_mul(2u32.saturating_pow(row.attempts.min(10)))
-                .min(OUTBOX_MAX);
-            tracing::debug!(node = %row.node_id, %error, ?wait, "outbox message waits");
-            let next = now_ms() + i64::try_from(wait.as_millis()).unwrap_or(i64::MAX);
-            inner
-                .store()
-                .outbox_retry(row.id, next, &error)
-                .map(|()| Delivery::Queued)
-        }
+        Err(error) => retry(inner, row, &error),
     };
     if let Some(task_id) = &row.task_id {
         let id = format!("{}/{task_id}", row.node_id);
@@ -370,6 +370,19 @@ async fn deliver_inner(inner: &Inner, row: &OutboxRow) -> Delivery {
         tracing::error!(%error, "could not store the outbox state");
         Delivery::Queued
     })
+}
+
+/// Plans the next try of a row, with a back-off from 5 s to 5 min.
+fn retry(inner: &Inner, row: &OutboxRow, error: &str) -> Result<Delivery, nh_store::Error> {
+    let wait = OUTBOX_MIN
+        .saturating_mul(2u32.saturating_pow(row.attempts.min(10)))
+        .min(OUTBOX_MAX);
+    tracing::debug!(node = %row.node_id, %error, ?wait, "outbox message waits");
+    let next = now_ms() + i64::try_from(wait.as_millis()).unwrap_or(i64::MAX);
+    inner
+        .store()
+        .outbox_retry(row.id, next, error)
+        .map(|()| Delivery::Queued)
 }
 
 /// A JSON-RPC params value for `SendMessage`.

@@ -52,8 +52,33 @@ impl Claude {
         ]
         .map(str::to_owned)
         .to_vec();
+        let mut allowed: Vec<String> = Vec::new();
         if request.profile == nh_a2a::ext::profile::READ_ONLY {
-            args.extend(["--allowedTools", "Read,Grep,Glob"].map(str::to_owned));
+            allowed.extend(["Read", "Grep", "Glob"].map(str::to_owned));
+        }
+        if let Some(mcp) = &request.mcp {
+            let env: serde_json::Map<String, Value> = mcp
+                .env
+                .iter()
+                .map(|(k, v)| (k.clone(), Value::from(v.clone())))
+                .collect();
+            let config = serde_json::json!({"mcpServers": {"neohar": {
+                "type": "stdio",
+                "command": mcp.command.to_string_lossy(),
+                "args": mcp.args,
+                "env": env,
+            }}});
+            args.push("--mcp-config".into());
+            args.push(config.to_string());
+            allowed.extend(mcp.tools.iter().map(|tool| format!("mcp__neohar__{tool}")));
+        }
+        if !allowed.is_empty() {
+            args.push("--allowedTools".into());
+            args.push(allowed.join(","));
+        }
+        for dir in &request.extra_dirs {
+            args.push("--add-dir".into());
+            args.push(dir.to_string_lossy().into_owned());
         }
         if let Some(session) = &request.resume {
             args.push("--resume".into());
@@ -422,7 +447,16 @@ mod tests {
             folder: ".".into(),
             profile: "edit-in-folder".into(),
             resume: Some("s1".into()),
+            extra_dirs: Vec::new(),
+            mcp: Some(crate::McpServer {
+                command: "/bin/nh".into(),
+                args: vec!["mcp".into()],
+                env: vec![("K".into(), "V".into())],
+                tools: vec!["ask_question".into()],
+            }),
         });
+        assert!(args.contains(&"mcp__neohar__ask_question".to_owned()));
+        assert!(args.iter().any(|a| a.contains("\"command\":\"/bin/nh\"")));
         assert!(args.ends_with(&["--resume".to_owned(), "s1".to_owned()]));
         assert!(!args.contains(&"p".to_owned()));
     }
@@ -454,6 +488,8 @@ mod tests {
                     folder: work.clone(),
                     profile: "edit-in-folder".into(),
                     resume: None,
+                    extra_dirs: Vec::new(),
+                    mcp: None,
                 },
                 tx,
                 cancel,
@@ -485,6 +521,8 @@ mod tests {
                 folder: dir.path().into(),
                 profile: "edit-in-folder".into(),
                 resume: None,
+                extra_dirs: Vec::new(),
+                mcp: None,
             },
             tx,
             cancel,

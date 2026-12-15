@@ -92,7 +92,7 @@ impl Server {
                 store: Mutex::new(store),
                 http: reqwest::Client::builder()
                     .connect_timeout(Duration::from_secs(3))
-                    .timeout(Duration::from_secs(20))
+                    .timeout(Duration::from_secs(45))
                     .build()
                     .unwrap_or_default(),
                 changes,

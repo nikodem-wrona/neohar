@@ -13,6 +13,8 @@ pub mod method {
     pub const TASKS_GET: &str = "tasks.get";
     pub const TASKS_CREATE: &str = "tasks.create";
     pub const TASKS_CANCEL: &str = "tasks.cancel";
+    pub const TASKS_ANSWER: &str = "tasks.answer";
+    pub const TASKS_RETRY: &str = "tasks.retry";
     pub const SUBSCRIBE: &str = "subscribe";
     /// The notification of the server.
     pub const CHANGED: &str = "changed";
@@ -130,6 +132,34 @@ pub struct TaskDetail {
     pub task: Task,
     /// The `neohar.seq` of the last event that the replica applied to this task.
     pub version: u64,
+    /// The open question, when the task waits for a person.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub question: Option<crate::ext::Question>,
+}
+
+/// The params of `tasks.answer`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AnswerTask {
+    pub node: String,
+    pub task_id: String,
+    pub question_id: String,
+    pub text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub request_id: Option<String>,
+}
+
+/// The params of `tasks.retry`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RetryTask {
+    pub node: String,
+    pub task_id: String,
+    /// What to tell the agent; default "continue".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub request_id: Option<String>,
 }
 
 /// The params of `tasks.create`.
@@ -160,6 +190,8 @@ pub enum Delivery {
     Delivered,
     /// The node refused it; it is not retried.
     Failed,
+    /// `tasks.answer` only: the question has an answer already.
+    AlreadyAnswered,
 }
 
 /// The result of `tasks.create`.

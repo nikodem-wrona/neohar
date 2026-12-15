@@ -98,15 +98,17 @@ The data is in `~/.local/share/neohar` on Linux and `~/Library/Application Suppo
 | `nh server` | Runs the server. |
 | `nh node` | Runs the node of this device. |
 | `nh nodes` | Lists the nodes: online or offline, busy, harnesses. |
-| `nh task new --node <n> --project <p> <prompt>` | Sends a task and follows it to the end. `--detach` prints the reference and stops. |
+| `nh task new --node <n> --project <p> <prompt>` | Sends a task and follows it to the end. `--detach` prints the reference and stops. `--profile` sets `read-only`, `edit-in-folder` or `full` (the node must allow it in `[profiles]`). |
 | `nh task ls [--node <n>] [--state <s>]` | Lists the tasks, newest first. |
 | `nh task show <node>/<taskId> [--follow]` | Shows a task. `--follow` prints each change until the task ends. |
 | `nh task cancel <node>/<taskId>` | Cancels a task. The node kills the harness. |
+| `nh task answer <node>/<taskId> <text>` | Answers the open question of a task. A number picks an option. The agent continues. |
+| `nh task retry <node>/<taskId> [text]` | Runs a failed task again, in the same session of the harness when it has one. |
 | `nh token new` | Prints a new token. |
 
 ## What comes next
 
-Questions from an agent and answers (slice 2), the terminal UI `nh tui` (slice 3), Codex and recovery tests with two Macs (slice 4), Windows and the Pi as nodes (slice 5), node cards (slice 6), and agents that delegate to each other (slice 7). See [the slices](rebuild/stages/04_slices/output/slices.md).
+The terminal UI `nh tui` (slice 3), Codex and recovery tests with two Macs (slice 4), Windows and the Pi as nodes (slice 5), node cards (slice 6), and agents that delegate to each other (slice 7). See [the slices](rebuild/stages/04_slices/output/slices.md).
 
 ## Contributing
 

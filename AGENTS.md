@@ -18,7 +18,7 @@ The layout:
   - `nh-server`: the registry, the replica, the catch-up, liveness, the outbox and the app API (WebSocket).
   - `nh-client`: the client of the app API, for the CLI and later `nh tui`.
   - `nh-redact`: the redaction of secrets (kept from the old app).
-  - `nh`: the binary: `nh server`, `nh node`, `nh task`, `nh nodes`, `nh token new`.
+  - `nh`: the binary: `nh server`, `nh node`, `nh task`, `nh nodes`, `nh mcp` (the tools of an agent), `nh token new`.
 - `rebuild/`: the ICM workspace of the design.
 - `scripts/`: the commit lint (`commits.ts`) and the test environment.
 - `mise.toml`: the pinned toolchain and every task.
@@ -38,6 +38,7 @@ mise run build:nh   # the release nh binary
 
 - `mise run test` sets `NEOHAR_CONFIG_DIR`, `NEOHAR_DATA_DIR` and `CLAUDE_CONFIG_DIR` to a new temporary directory (`scripts/with-test-env.sh`).
 - `crates/nh/tests/demo.rs` is the demo of slice 1 on one machine: a server, a node with a fake `claude` and the CLI, each a real `nh` process. It kills the server while the task runs.
+- `crates/nh/tests/questions.rs` is the demo of slice 2: the agent asks through `nh mcp`, the node restarts while the task waits, and `nh task answer` resumes it. Its fake `claude` needs `python3`.
 - CI (`.github/workflows/ci.yml`) runs the checks on Linux and the tests on Linux and macOS. The commits workflow lints the commit messages and the title of a pull request.
 
 ## Commits and versions

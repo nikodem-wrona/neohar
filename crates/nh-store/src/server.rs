@@ -59,6 +59,18 @@ CREATE TABLE IF NOT EXISTS outbox (
     created_at  TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS outbox_due ON outbox (state, next_try);
+CREATE TABLE IF NOT EXISTS answers (
+    message_id   TEXT PRIMARY KEY,
+    node_id      TEXT NOT NULL,
+    task_id      TEXT NOT NULL,
+    question_id  TEXT NOT NULL,
+    text         TEXT NOT NULL,
+    app_id       TEXT NOT NULL,
+    state        TEXT NOT NULL DEFAULT 'queued',
+    created_at   TEXT NOT NULL,
+    updated_at   TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS answers_question ON answers (node_id, task_id, question_id);
 CREATE TABLE IF NOT EXISTS requests (
     request_id  TEXT PRIMARY KEY,
     result      TEXT NOT NULL
@@ -489,6 +501,47 @@ impl ServerStore {
                 |row| row.get(0),
             )
             .optional()?)
+    }
+
+    // ---- answers (delivery records) ----
+
+    /// Records an answer as `queued`.
+    pub fn answer_add(
+        &self,
+        message_id: &str,
+        node_id: &str,
+        task_id: &str,
+        question_id: &str,
+        text: &str,
+        app_id: &str,
+    ) -> Result<()> {
+        let now = nh_a2a::now();
+        self.conn.execute(
+            "INSERT INTO answers (message_id, node_id, task_id, question_id, text, app_id,
+               created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7)",
+            params![message_id, node_id, task_id, question_id, text, app_id, now],
+        )?;
+        Ok(())
+    }
+
+    /// Whether the question has an answer that is `queued` or `delivered`.
+    pub fn answer_open(&self, node_id: &str, task_id: &str, question_id: &str) -> Result<bool> {
+        let count: i64 = self.conn.query_row(
+            "SELECT COUNT(*) FROM answers WHERE node_id = ?1 AND task_id = ?2
+               AND question_id = ?3 AND state IN ('queued', 'delivered')",
+            params![node_id, task_id, question_id],
+            |row| row.get(0),
+        )?;
+        Ok(count > 0)
+    }
+
+    /// Sets the state of the answer with this message id, if it is an answer.
+    pub fn answer_state(&self, message_id: &str, state: &str) -> Result<()> {
+        self.conn.execute(
+            "UPDATE answers SET state = ?2, updated_at = ?3 WHERE message_id = ?1",
+            params![message_id, state, nh_a2a::now()],
+        )?;
+        Ok(())
     }
 
     // ---- repeated requests ----

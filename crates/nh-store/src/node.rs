@@ -31,6 +31,16 @@ CREATE TABLE IF NOT EXISTS events (
     pushed   INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS events_unpushed ON events (pushed, seq);
+CREATE TABLE IF NOT EXISTS questions (
+    question_id  TEXT PRIMARY KEY,
+    task_id      TEXT NOT NULL,
+    text         TEXT NOT NULL,
+    options      TEXT,
+    asked_at     TEXT NOT NULL,
+    answer       TEXT,
+    answered_by  TEXT,
+    answered_at  TEXT
+);
 CREATE TABLE IF NOT EXISTS seen_messages (
     message_id  TEXT PRIMARY KEY,
     task_id     TEXT NOT NULL,
@@ -56,6 +66,17 @@ pub struct StoredTask {
     pub info: TaskInfo,
     pub folder: Option<String>,
     pub session_id: Option<String>,
+}
+
+/// What [`NodeStore::answer`] did.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum AnswerResult {
+    /// The answer is stored; resume the harness with it.
+    Stored,
+    /// The question had an answer.
+    AlreadyAnswered,
+    /// The task has no such question.
+    NoQuestion,
 }
 
 /// The node store. One writer: the node process.
@@ -154,29 +175,26 @@ impl NodeStore {
     /// history of the task.
     pub fn set_status(&mut self, task_id: &str, status: TaskStatus) -> Result<LoggedEvent> {
         let tx = self.conn.transaction()?;
-        let mut task = load_task(&tx, task_id)?;
-        task.status = status.clone();
-        if let Some(message) = &status.message {
-            task.history.push(message.clone());
-        }
-        tx.execute(
-            "UPDATE tasks SET state = ?2, task = ?3, updated_at = ?4 WHERE task_id = ?1",
-            params![
-                task_id,
-                status.state.as_wire(),
-                serde_json::to_string(&task)?,
-                nh_a2a::now()
-            ],
-        )?;
-        let event = StreamResponse::StatusUpdate(TaskStatusUpdateEvent {
-            task_id: task_id.to_owned(),
-            context_id: task.context_id.clone(),
-            status,
-            metadata: Metadata::new(),
-        });
-        let logged = append(&tx, &self.node_id, task_id, event)?;
+        let logged = set_status_in(&tx, &self.node_id, task_id, status)?;
         tx.commit()?;
         Ok(logged)
+    }
+
+    /// Sets the status only when the task is in `expected` now. Returns `None` when it is not.
+    pub fn set_status_if(
+        &mut self,
+        task_id: &str,
+        expected: &[TaskState],
+        status: TaskStatus,
+    ) -> Result<Option<LoggedEvent>> {
+        let tx = self.conn.transaction()?;
+        let task = load_task(&tx, task_id)?;
+        if !expected.contains(&task.status.state) {
+            return Ok(None);
+        }
+        let logged = set_status_in(&tx, &self.node_id, task_id, status)?;
+        tx.commit()?;
+        Ok(Some(logged))
     }
 
     /// Adds an artifact to a task and logs the artifact event.
@@ -201,6 +219,110 @@ impl NodeStore {
         let logged = append(&tx, &self.node_id, task_id, event)?;
         tx.commit()?;
         Ok(logged)
+    }
+
+    /// Records a message id that changed a task (an answer, a retry), so a repeat is ignored.
+    pub fn mark_seen(&self, message_id: &str, task_id: &str) -> Result<()> {
+        self.conn.execute(
+            "INSERT OR IGNORE INTO seen_messages (message_id, task_id, seen_at) VALUES (?1, ?2, ?3)",
+            params![message_id, task_id, nh_a2a::now()],
+        )?;
+        Ok(())
+    }
+
+    /// Stores a question of the agent and sets the task to `INPUT_REQUIRED`, in one transaction.
+    pub fn ask(&mut self, task_id: &str, question: &nh_a2a::ext::Question) -> Result<LoggedEvent> {
+        let tx = self.conn.transaction()?;
+        tx.execute(
+            "INSERT INTO questions (question_id, task_id, text, options, asked_at)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![
+                question.question_id,
+                task_id,
+                question.text,
+                question
+                    .options
+                    .as_ref()
+                    .map(serde_json::to_string)
+                    .transpose()?,
+                question.asked_at
+            ],
+        )?;
+        let status = TaskStatus {
+            state: TaskState::InputRequired,
+            message: Some(question.to_message()),
+            timestamp: Some(nh_a2a::now()),
+        };
+        let logged = set_status_in(&tx, &self.node_id, task_id, status)?;
+        tx.commit()?;
+        Ok(logged)
+    }
+
+    /// Stores the answer to a question, once. The caller then resumes the harness.
+    pub fn answer(
+        &mut self,
+        task_id: &str,
+        question_id: &str,
+        text: &str,
+        answered_by: &str,
+        message_id: &str,
+    ) -> Result<AnswerResult> {
+        let tx = self.conn.transaction()?;
+        let answered: Option<Option<String>> = tx
+            .query_row(
+                "SELECT answer FROM questions WHERE question_id = ?1 AND task_id = ?2",
+                params![question_id, task_id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let result = match answered {
+            None => AnswerResult::NoQuestion,
+            Some(Some(_)) => AnswerResult::AlreadyAnswered,
+            Some(None) => {
+                let now = nh_a2a::now();
+                tx.execute(
+                    "UPDATE questions SET answer = ?2, answered_by = ?3, answered_at = ?4
+                     WHERE question_id = ?1",
+                    params![question_id, text, answered_by, now],
+                )?;
+                tx.execute(
+                    "INSERT OR IGNORE INTO seen_messages (message_id, task_id, seen_at)
+                     VALUES (?1, ?2, ?3)",
+                    params![message_id, task_id, now],
+                )?;
+                AnswerResult::Stored
+            }
+        };
+        tx.commit()?;
+        Ok(result)
+    }
+
+    /// The question of a task that has no answer yet, if any.
+    pub fn open_question(&self, task_id: &str) -> Result<Option<nh_a2a::ext::Question>> {
+        self.conn
+            .query_row(
+                "SELECT question_id, text, options, asked_at FROM questions
+                 WHERE task_id = ?1 AND answer IS NULL ORDER BY asked_at DESC LIMIT 1",
+                [task_id],
+                |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, String>(1)?,
+                        row.get::<_, Option<String>>(2)?,
+                        row.get::<_, String>(3)?,
+                    ))
+                },
+            )
+            .optional()?
+            .map(|(question_id, text, options, asked_at)| {
+                Ok(nh_a2a::ext::Question {
+                    question_id,
+                    text,
+                    options: options.map(|o| serde_json::from_str(&o)).transpose()?,
+                    asked_at,
+                })
+            })
+            .transpose()
     }
 
     /// Keeps the harness session id of a task, for a later resume.
@@ -346,6 +468,35 @@ fn append(
     })
 }
 
+fn set_status_in(
+    tx: &rusqlite::Transaction<'_>,
+    node_id: &str,
+    task_id: &str,
+    status: TaskStatus,
+) -> Result<LoggedEvent> {
+    let mut task = load_task(tx, task_id)?;
+    task.status = status.clone();
+    if let Some(message) = &status.message {
+        task.history.push(message.clone());
+    }
+    tx.execute(
+        "UPDATE tasks SET state = ?2, task = ?3, updated_at = ?4 WHERE task_id = ?1",
+        params![
+            task_id,
+            status.state.as_wire(),
+            serde_json::to_string(&task)?,
+            nh_a2a::now()
+        ],
+    )?;
+    let event = StreamResponse::StatusUpdate(TaskStatusUpdateEvent {
+        task_id: task_id.to_owned(),
+        context_id: task.context_id.clone(),
+        status,
+        metadata: Metadata::new(),
+    });
+    append(tx, node_id, task_id, event)
+}
+
 fn load_task(tx: &rusqlite::Transaction<'_>, task_id: &str) -> Result<Task> {
     let text: Option<String> = tx
         .query_row(
@@ -475,5 +626,70 @@ mod tests {
             store.task("t1").unwrap().unwrap().session_id.as_deref(),
             Some("sess")
         );
+    }
+}
+
+#[cfg(test)]
+mod question_tests {
+    use super::*;
+    use nh_a2a::ext::Question;
+    use nh_a2a::types::Role;
+
+    #[test]
+    fn a_question_gets_one_answer() {
+        let mut store = NodeStore::in_memory("n").unwrap();
+        store
+            .create_task(NewTask {
+                task_id: "t1".into(),
+                context_id: "c".into(),
+                message: Message::text(Role::User, "p"),
+                info: TaskInfo {
+                    title: "p".into(),
+                    prompt: "p".into(),
+                    project: None,
+                    harness: "claude".into(),
+                    profile: "edit-in-folder".into(),
+                    origin: None,
+                    created_at: nh_a2a::now(),
+                },
+                folder: None,
+            })
+            .unwrap();
+        let question = Question {
+            question_id: "q1".into(),
+            text: "Which name?".into(),
+            options: Some(vec!["a".into(), "b".into()]),
+            asked_at: nh_a2a::now(),
+        };
+        store.ask("t1", &question).unwrap();
+        let task = store.task("t1").unwrap().unwrap().task;
+        assert_eq!(Question::from_status(&task.status), Some(question.clone()));
+        assert_eq!(store.open_question("t1").unwrap(), Some(question));
+        assert_eq!(
+            store.answer("t1", "q9", "a", "app", "m1").unwrap(),
+            AnswerResult::NoQuestion
+        );
+        assert_eq!(
+            store.answer("t1", "q1", "a", "app", "m1").unwrap(),
+            AnswerResult::Stored
+        );
+        assert_eq!(
+            store.answer("t1", "q1", "b", "app", "m2").unwrap(),
+            AnswerResult::AlreadyAnswered
+        );
+        assert_eq!(store.seen_message("m1").unwrap().as_deref(), Some("t1"));
+        assert!(store.open_question("t1").unwrap().is_none());
+        let moved = store
+            .set_status_if(
+                "t1",
+                &[TaskState::Failed],
+                TaskStatus {
+                    state: TaskState::Working,
+                    message: None,
+                    timestamp: None,
+                },
+            )
+            .unwrap();
+        assert!(moved.is_none());
     }
 }
