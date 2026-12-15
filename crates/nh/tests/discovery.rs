@@ -86,7 +86,10 @@ extra = ["unity"]
     let mut card = String::new();
     for _ in 0..150 {
         card = setup.run(&["nodes", "mac-2"]).await;
-        if card.contains("unity") && card.contains("Tools:") {
+        if card
+            .lines()
+            .any(|line| line.starts_with("Tools:") && line.contains("unity"))
+        {
             break;
         }
         tokio::time::sleep(Duration::from_millis(200)).await;

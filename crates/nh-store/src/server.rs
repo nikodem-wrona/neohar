@@ -997,6 +997,8 @@ mod tests {
                 .is_empty()
         );
         assert_eq!(copy.outbox_due(i64::MAX, None).unwrap().len(), 1);
+        // Windows cannot delete a file that is open.
+        drop(copy);
         // A second backup replaces the first.
         store.backup_to(&backup).unwrap();
     }
