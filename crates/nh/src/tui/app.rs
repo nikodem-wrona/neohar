@@ -28,7 +28,7 @@ pub const PROFILES: [Option<&str>; 4] = [
 ];
 
 /// The harnesses of a new task.
-pub const HARNESSES: [&str; 3] = ["claude", "codex", "any"];
+pub const HARNESSES: [&str; 4] = ["claude", "codex", "gemini", "any"];
 
 /// A call that the event loop makes for a key.
 #[derive(Clone, Debug, PartialEq)]

@@ -7,6 +7,7 @@
 
 mod claude;
 mod codex;
+mod gemini;
 mod git;
 mod process;
 
@@ -19,6 +20,7 @@ use tokio::sync::{mpsc, watch};
 
 pub use claude::Claude;
 pub use codex::Codex;
+pub use gemini::Gemini;
 pub use git::{Change, ChangedFile, Snapshot};
 pub use process::program_version;
 
@@ -92,6 +94,13 @@ pub enum Outcome {
     },
     /// The run was cancelled and its process tree killed.
     Canceled,
+    /// The agent ended its turn with a question for a person, in its answer instead of the
+    /// `ask_question` tool (a harness without the node tools).
+    Question {
+        text: String,
+        options: Option<Vec<String>>,
+        session_id: Option<String>,
+    },
 }
 
 /// Whether an error text of a harness says that the subscription is at its limit.

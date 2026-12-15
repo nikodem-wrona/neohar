@@ -410,6 +410,29 @@ async fn run(
                 schedule(inner.clone(), task_id.to_owned(), until);
             }
         }
+        Outcome::Question {
+            text,
+            options,
+            session_id,
+        } => {
+            if let Some(session) = &session_id {
+                inner.store().set_session(task_id, session)?;
+            }
+            let question = nh_a2a::ext::Question {
+                question_id: nh_a2a::new_id(),
+                text: redact(&text),
+                options: options.map(|list| list.iter().map(|o| redact(o)).collect()),
+                asked_at: nh_a2a::now(),
+            };
+            let mut store = inner.store();
+            let working = store
+                .task(task_id)?
+                .is_some_and(|t| t.task.status.state == TaskState::Working);
+            if working {
+                store.ask(task_id, &question)?;
+                tracing::info!(%task_id, "the agent asked a question in its answer");
+            }
+        }
         Outcome::Canceled => {
             tracing::info!(%task_id, "task canceled");
             inner.store().set_status(

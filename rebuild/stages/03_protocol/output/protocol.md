@@ -53,7 +53,7 @@ The node builds its card from `node.toml` and from detection ([architecture](../
       {"uri": "urn:neohar:ext:harnesses:v1", "params": {"harnesses": [
         {"id": "claude", "version": "2.1.310", "signedIn": true},
         {"id": "codex", "version": "0.99.0", "signedIn": true},
-        {"id": "gemini", "cli": "agy", "version": "1.6.0", "signedIn": true, "mcp": false}
+        {"id": "gemini", "cli": "agy", "version": "1.6.0", "mcp": false}
       ]}}
     ]
   },
@@ -281,14 +281,14 @@ The parent's node acts on the first of the two and ignores the other (same `chil
 | Runner event | `claude -p --output-format stream-json` | `codex exec --json` | `agy -p --output-format stream-json` |
 |---|---|---|---|
 | session id | `session_id` of `system/init` | `thread.started` | `conversation_id` of `init` |
-| progress | the node's `report_progress` tool; else a tool use every 30 s as "Using <tool>" | `report_progress`; else `item.*` of type command or file change | `report_progress` if MCP loads; else `step_update` of type `tool` |
-| question | the `ask_question` tool call | the `ask_question` tool call | `ask_question`, or `structured_output.status == "question"` |
+| progress | the node's `report_progress` tool; else a tool use every 30 s as "Using <tool>" | `report_progress`; else `item.*` of type command or file change | `report_progress` with `gemini_mcp`; else a `step_update` of type `tool` in state `DONE`, every 30 s as "Using <tool>" |
+| question | the `ask_question` tool call | the `ask_question` tool call | `ask_question` with `gemini_mcp`; else `structured_output.status == "question"` with `question` and `options` |
 | done | `result` message, success | `turn.completed` | `result` with `status: SUCCESS` (and `structured_output.status == "done"` in the fallback) |
-| failed | `result` with an error, or exit code not 0 | `turn.failed`, `error` | `status` `ERROR`, `INVALID`, or exit code not 0 |
-| usage limit | a `rate_limit_event` with `status: "rejected"` (its `resetsAt` gives `neohar.until`), or an error result that says "limit" (the old `...|<unix time>` form too) | a `turn.failed` or `error` that says "usage limit", "rate limit" or "quota"; no time, so the node waits 30 min | the quota error (check in slice work) |
+| failed | `result` with an error, or exit code not 0 | `turn.failed`, `error` | a `status` other than `SUCCESS` (the `error` of the `result`, a string or `{type, message}`), or exit code not 0 |
+| usage limit | a `rate_limit_event` with `status: "rejected"` (its `resetsAt` gives `neohar.until`), or an error result that says "limit" (the old `...|<unix time>` form too) | a `turn.failed` or `error` that says "usage limit", "rate limit" or "quota"; no time, so the node waits 30 min | an error that says "quota", "usage limit" or "rate limit" (the docs do not give the form); no time, so the node waits 30 min |
 | resume | `--resume <id>` | `codex exec [options] resume <id> -` (the prompt on stdin) | `--conversation <id>` |
-| rules and tools | `--append-system-prompt`, `--mcp-config`, `--allowedTools` | the rules before the first prompt (no system prompt flag); `-c mcp_servers.neohar.{command,args,env,enabled_tools}=...`; `-c approval_policy="never"` | (slice 8) |
-| profile to flags | `read-only`: `--permission-mode dontAsk` with read tools only; `edit-in-folder`: `acceptEdits`; `full`: `auto` | `read-only`: default sandbox; `edit-in-folder`: `--sandbox workspace-write`; `full`: `--sandbox danger-full-access` | `read-only`: `--sandbox`; `edit-in-folder`: default `auto` mode; `full`: `--dangerously-skip-permissions` |
+| rules and tools | `--append-system-prompt`, `--mcp-config`, `--allowedTools` | the rules before the first prompt (no system prompt flag); `-c mcp_servers.neohar.{command,args,env,enabled_tools}=...`; `-c approval_policy="never"` | the rules before the first prompt; the prompt in `--prompt=<text>`. `agy` has no flag for a run's MCP server: with `[harnesses] gemini_mcp = true` the person adds `neohar` (`nh mcp`, no `--task`) to `~/.gemini/config/mcp_config.json`, and the adapter gives the task in `NEOHAR_TASK_ID`, `NEOHAR_LOCAL_URL` and `NEOHAR_TASK_TOKEN` in the environment of `agy`. Else `--json-schema` with `{status: done \| question, summary, question, options}` and rules that say to ask in it; the other node tools are not there |
+| profile to flags | `read-only`: `--permission-mode dontAsk` with read tools only; `edit-in-folder`: `acceptEdits`; `full`: `auto` | `read-only`: default sandbox; `edit-in-folder`: `--sandbox workspace-write`; `full`: `--sandbox danger-full-access` | `read-only`: refused (`bad_profile`): `agy` has no mode that cannot write; `edit-in-folder`: `--sandbox --dangerously-skip-permissions`; `full`: `--dangerously-skip-permissions` |
 
 Every run gets the rule text: "When you need a person, call ask_question and then end your turn. When you delegate, end your turn after delegate_task." The changed files of the result come from `git status` in the project after the run, not from the harness.
 

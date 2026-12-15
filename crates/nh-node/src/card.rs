@@ -23,7 +23,14 @@ pub(crate) fn extended(inner: &Inner) -> AgentCard {
     let mut harnesses: Vec<_> = inner
         .harnesses
         .iter()
-        .map(|(id, harness)| json!({"id": id, "version": harness.version}))
+        .map(|(id, harness)| {
+            if *id == "gemini" {
+                json!({"id": id, "cli": "agy", "version": harness.version,
+                       "mcp": config.harnesses.gemini_mcp})
+            } else {
+                json!({"id": id, "version": harness.version})
+            }
+        })
         .collect();
     harnesses.sort_by(|a, b| a["id"].as_str().cmp(&b["id"].as_str()));
     let projects: Vec<_> = config

@@ -97,6 +97,7 @@ impl Claude {
             &self.args(&request),
             &request.folder,
             &request.prompt,
+            &[],
             cancel,
             |line| {
                 for event in parser.line(line, Instant::now()) {

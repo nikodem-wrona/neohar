@@ -182,6 +182,11 @@ async fn send_message(inner: &Arc<Inner>, request: SendMessageRequest) -> Result
             reason::BAD_PROFILE,
             format!("The profile {profile:?} is not allowed on {}.", config.id),
         ))
+    } else if harness_id == "gemini" && !nh_runner::Gemini::supports(&profile) {
+        Some((
+            reason::BAD_PROFILE,
+            format!("The harness gemini (agy) has no {profile:?} mode."),
+        ))
     } else if project.is_none() && !(profile == profile::READ_ONLY && project_id.is_none()) {
         Some((
             reason::BAD_PROJECT,

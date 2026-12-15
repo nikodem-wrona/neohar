@@ -105,6 +105,12 @@ You need [Tailscale](https://tailscale.com) on each device, and Claude Code or C
 
    Let agents give work to each other: in the `node.toml` of each node, put the tokens of the nodes that it may call. An agent then uses `delegate_task`, `ask_node` and `send_message`, and gets the result of a sub-task as its next prompt, also when its own device slept in the meantime. `[delegation] max_depth` (default 2) limits a chain of delegations.
 
+   To use Gemini, install the Antigravity CLI (`agy`) on the device and sign in once with `agy`. The node finds it as the harness `gemini`. Read the Antigravity terms first: neohar starts the unmodified `agy -p` for one person, which the terms of 2026-12-01 allow as reported, but Google can suspend Antigravity access. `agy` has no read-only mode, so a `gemini` task needs `edit-in-folder` or `full`. A Gemini agent asks its questions in its answer; for the other node tools, add `neohar` to `~/.gemini/config/mcp_config.json` and set `gemini_mcp = true` in `[harnesses]`:
+
+   ```json
+   {"mcpServers": {"neohar": {"command": "nh", "args": ["mcp"]}}}
+   ```
+
    ```toml
    [peers]
    pi = "nh_..."           # the token of pi (its `token` in its node.toml)
@@ -135,7 +141,7 @@ The data is in `~/.local/share/neohar` on Linux and `~/Library/Application Suppo
 | `nh node` | Runs the node of this device. |
 | `nh nodes` | Lists the nodes: online or offline, busy, harnesses. |
 | `nh nodes <node> [--json]` | Shows the card of a node: its skills, projects, tools, hardware and profiles. |
-| `nh task new --node <n> --project <p> <prompt>` | Sends a task and follows it to the end. `--detach` prints the reference and stops. `--profile` sets `read-only`, `edit-in-folder` or `full` (the node must allow it in `[profiles]`). `--harness` sets `claude` (the default), `codex` or `any`. |
+| `nh task new --node <n> --project <p> <prompt>` | Sends a task and follows it to the end. `--detach` prints the reference and stops. `--profile` sets `read-only`, `edit-in-folder` or `full` (the node must allow it in `[profiles]`). `--harness` sets `claude` (the default), `codex`, `gemini` or `any`. |
 | `nh task ls [--node <n>] [--state <s>]` | Lists the tasks, newest first. |
 | `nh task show <node>/<taskId> [--follow]` | Shows a task. `--follow` prints each change until the task ends. |
 | `nh task cancel <node>/<taskId>` | Cancels a task. The node kills the harness. |
@@ -146,7 +152,7 @@ The data is in `~/.local/share/neohar` on Linux and `~/Library/Application Suppo
 
 ## What comes next
 
-Gemini as a third harness (slice 8), then the native apps. See [the slices](rebuild/stages/04_slices/output/slices.md).
+The native apps. See [the slices](rebuild/stages/04_slices/output/slices.md).
 
 ## Contributing
 

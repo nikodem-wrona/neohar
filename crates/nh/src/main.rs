@@ -78,9 +78,10 @@ enum ServerAction {
 
 #[derive(Args)]
 struct McpArgs {
-    /// The task that the tools act on.
+    /// The task that the tools act on; default: `NEOHAR_TASK_ID` (the harness `gemini` starts
+    /// `nh mcp` from its own MCP config, with the task in the environment).
     #[arg(long)]
-    task: String,
+    task: Option<String>,
 }
 
 #[derive(Subcommand)]
@@ -138,7 +139,11 @@ async fn run(command: Command) -> anyhow::Result<ExitCode> {
                 url: std::env::var("NEOHAR_LOCAL_URL").context("NEOHAR_LOCAL_URL is not set")?,
                 token: std::env::var("NEOHAR_TASK_TOKEN")
                     .context("NEOHAR_TASK_TOKEN is not set")?,
-                task_id: args.task,
+                task_id: match args.task {
+                    Some(task) => task,
+                    None => std::env::var("NEOHAR_TASK_ID")
+                        .context("give --task or set NEOHAR_TASK_ID")?,
+                },
             };
             let stdin = tokio::io::BufReader::new(tokio::io::stdin());
             nh_node::mcp::serve(link, stdin, tokio::io::stdout()).await?;

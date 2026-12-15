@@ -105,6 +105,7 @@ pub(crate) async fn run_lines(
     args: &[String],
     folder: &std::path::Path,
     prompt: &str,
+    env: &[(String, String)],
     mut cancel: tokio::sync::watch::Receiver<bool>,
     mut on_line: impl FnMut(&str),
 ) -> Result<Option<Ended>, String> {
@@ -114,6 +115,7 @@ pub(crate) async fn run_lines(
     let mut command = Command::new(resolve(program));
     command
         .args(args)
+        .envs(env.iter().map(|(key, value)| (key, value)))
         .current_dir(folder)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -242,6 +244,7 @@ mod tests {
                 &args,
                 dir.path(),
                 "",
+                &[],
                 cancel,
                 |_| {}
             ),

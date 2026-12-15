@@ -121,6 +121,7 @@ impl Codex {
             &self.args(&request),
             &request.folder,
             &Self::prompt(&request),
+            &[],
             cancel,
             |line| {
                 for event in parser.line(line, Instant::now()) {

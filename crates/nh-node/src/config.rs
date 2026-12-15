@@ -179,6 +179,13 @@ pub struct Harnesses {
     pub claude: PathBuf,
     #[serde(default = "default_codex")]
     pub codex: PathBuf,
+    /// The Antigravity CLI, for the harness `gemini`.
+    #[serde(default = "default_gemini")]
+    pub gemini: PathBuf,
+    /// Whether `agy` loads the server `neohar` (`nh mcp`) from its own MCP config. Without it,
+    /// a Gemini agent asks its questions in a JSON answer and has no other node tools.
+    #[serde(default)]
+    pub gemini_mcp: bool,
 }
 
 impl Default for Harnesses {
@@ -186,6 +193,8 @@ impl Default for Harnesses {
         Self {
             claude: default_claude(),
             codex: default_codex(),
+            gemini: default_gemini(),
+            gemini_mcp: false,
         }
     }
 }
@@ -196,6 +205,10 @@ fn default_log_keep() -> u64 {
 
 fn default_claude() -> PathBuf {
     "claude".into()
+}
+
+fn default_gemini() -> PathBuf {
+    "agy".into()
 }
 
 fn default_codex() -> PathBuf {

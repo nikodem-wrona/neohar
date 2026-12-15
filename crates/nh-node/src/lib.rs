@@ -166,7 +166,7 @@ impl Inner {
 }
 
 /// The harnesses that the node knows, in the order of choice for `harness: any`.
-pub(crate) const HARNESS_ORDER: &[&str] = &["claude", "codex"];
+pub(crate) const HARNESS_ORDER: &[&str] = &["claude", "codex", "gemini"];
 
 /// A running node.
 #[derive(Clone)]
@@ -188,7 +188,7 @@ impl Node {
     pub async fn open(config: NodeConfig, db: &Path) -> Result<Self, Error> {
         let store = NodeStore::open(db, &config.id)?;
         let mut harnesses = HashMap::new();
-        let runners: [(Arc<dyn Runner>, &Path); 2] = [
+        let runners: [(Arc<dyn Runner>, &Path); 3] = [
             (
                 Arc::new(nh_runner::Claude::new(&config.harnesses.claude)),
                 &config.harnesses.claude,
@@ -196,6 +196,13 @@ impl Node {
             (
                 Arc::new(nh_runner::Codex::new(&config.harnesses.codex)),
                 &config.harnesses.codex,
+            ),
+            (
+                Arc::new(nh_runner::Gemini::new(
+                    &config.harnesses.gemini,
+                    config.harnesses.gemini_mcp,
+                )),
+                &config.harnesses.gemini,
             ),
         ];
         for (runner, program) in runners {
