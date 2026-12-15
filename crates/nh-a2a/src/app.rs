@@ -9,6 +9,8 @@ use crate::types::{Task, TaskState};
 pub mod method {
     pub const HELLO: &str = "hello";
     pub const NODES_LIST: &str = "nodes.list";
+    /// `{node}` to the extended card of the node.
+    pub const NODES_CARD: &str = "nodes.card";
     pub const TASKS_LIST: &str = "tasks.list";
     pub const TASKS_GET: &str = "tasks.get";
     pub const TASKS_CREATE: &str = "tasks.create";

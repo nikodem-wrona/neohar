@@ -166,6 +166,17 @@ impl Client {
         self.call(method::NODES_LIST, &Value::Null).await
     }
 
+    /// The extended card of a node, as the server has it.
+    pub async fn node_card(&self, node: &str) -> Result<nh_a2a::types::AgentCard, Error> {
+        self.call(
+            method::NODES_CARD,
+            &nh_a2a::ext::NodeCardRequest {
+                node: node.to_owned(),
+            },
+        )
+        .await
+    }
+
     pub async fn tasks(&self, list: &ListTasks) -> Result<TaskPage, Error> {
         self.call(method::TASKS_LIST, list).await
     }

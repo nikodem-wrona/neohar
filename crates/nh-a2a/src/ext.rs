@@ -12,6 +12,10 @@ pub mod uri {
     pub const HARNESSES: &str = "urn:neohar:ext:harnesses:v1";
     pub const PROJECTS: &str = "urn:neohar:ext:projects:v1";
     pub const PROFILES: &str = "urn:neohar:ext:profiles:v1";
+    /// Extended card: the tools of the device.
+    pub const TOOLS: &str = "urn:neohar:ext:tools:v1";
+    /// Extended card: the hardware of the device.
+    pub const DEVICE: &str = "urn:neohar:ext:device:v1";
 }
 
 /// The `neohar.` keys in `metadata`.
@@ -56,6 +60,16 @@ pub mod method {
     pub const CANCEL_TASK: &str = "CancelTask";
     pub const GET_EVENTS: &str = "neohar/GetEvents";
     pub const LIST_TASKS: &str = "ListTasks";
+    /// A2A: the card with the extensions that need a token.
+    pub const GET_EXTENDED_AGENT_CARD: &str = "GetExtendedAgentCard";
+}
+
+/// The JSON-RPC methods of the registry of the server (`/registry`, protocol section 9).
+pub mod registry {
+    /// `{tags?}` to a list of [`super::NodeSummary`].
+    pub const FIND: &str = "registry.find";
+    /// `{node}` to the extended card of that node.
+    pub const CARD: &str = "registry.card";
 }
 
 /// JSON-RPC error codes: A2A's and ours.
@@ -111,6 +125,76 @@ pub mod reason {
     pub const QUESTION: &str = "question";
     /// `WORKING`: the subscription of the harness is at its limit; see `neohar.until`.
     pub const USAGE_LIMIT: &str = "usage_limit";
+}
+
+/// A tool of the device, in `urn:neohar:ext:tools:v1`. `version` is `None` for an extra name of
+/// `node.toml` that the node could not run.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ToolInfo {
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+}
+
+/// The hardware of the device, in `urn:neohar:ext:device:v1`.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeviceInfo {
+    /// `macos`, `windows`, `linux`.
+    pub os: String,
+    /// `aarch64`, `x86_64`.
+    pub arch: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cpu: Option<String>,
+    /// Logical CPUs.
+    #[serde(default)]
+    pub cpus: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub memory_gb: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gpu: Option<String>,
+}
+
+/// A skill in a [`NodeSummary`].
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SkillSummary {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub tags: Vec<String>,
+}
+
+/// One node in the answer of `find_nodes` and `registry.find`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NodeSummary {
+    pub node: String,
+    pub description: String,
+    pub skills: Vec<SkillSummary>,
+    /// The ids of the harnesses that the node found.
+    pub harnesses: Vec<String>,
+    pub online: bool,
+    pub busy: bool,
+}
+
+/// The params of `registry.find`: with tags, only the nodes with a skill that has one of them.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FindNodes {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tags: Option<Vec<String>>,
+}
+
+/// The params of `registry.card` and of the app method `nodes.card`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NodeCardRequest {
+    pub node: String,
+}
+
+/// The body of `POST /push/<node>` that carries a card instead of an event.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CardPush {
+    /// Always `"card"`.
+    pub kind: String,
+    pub card: crate::types::AgentCard,
 }
 
 /// `neohar.origin`: who asked for a task.

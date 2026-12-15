@@ -9,7 +9,7 @@ use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use nh_a2a::app::{Delivery, topic};
 use nh_a2a::ext::{
-    GetEventsRequest, GetEventsResponse, LoggedEvent, TaskInfo, code, key, method, seq_of,
+    CardPush, GetEventsRequest, GetEventsResponse, LoggedEvent, TaskInfo, code, key, method, seq_of,
 };
 use nh_a2a::rpc;
 use nh_a2a::types::{AgentCard, ListTasksRequest, ListTasksResponse, StreamResponse, TaskState};
@@ -38,7 +38,19 @@ fn now_ms() -> i64 {
         .unwrap_or(0)
 }
 
-/// `POST /push/<node-id>`: one event of a node.
+/// Stores a card and tells the app connections when it changed.
+fn store_card(inner: &Inner, node: &str, card: &AgentCard) {
+    match inner.store().set_card(node, card) {
+        Ok(true) => {
+            tracing::info!(%node, version = %card.version, "the card of the node changed");
+            inner.nodes_changed(node);
+        }
+        Ok(false) => {}
+        Err(error) => tracing::error!(%node, %error, "could not store the card"),
+    }
+}
+
+/// `POST /push/<node-id>`: one event of a node, or its card (`{"kind": "card", "card"}`).
 pub(crate) async fn push(
     State(inner): State<Arc<Inner>>,
     Path(node): Path<String>,
@@ -53,6 +65,16 @@ pub(crate) async fn push(
         .and_then(|value| value.to_str().ok());
     if !nh_a2a::bearer_matches(auth, &entry.token) {
         return StatusCode::UNAUTHORIZED;
+    }
+    if let Ok(push) = serde_json::from_slice::<CardPush>(&body)
+        && push.kind == "card"
+    {
+        if push.card.name != node {
+            return StatusCode::FORBIDDEN;
+        }
+        mark_online(&inner, &node);
+        store_card(&inner, &node, &push.card);
+        return StatusCode::NO_CONTENT;
     }
     let Ok(event) = serde_json::from_slice::<StreamResponse>(&body) else {
         return StatusCode::BAD_REQUEST;
@@ -278,12 +300,8 @@ pub(crate) async fn liveness(inner: Arc<Inner>) {
             let online = match read_card(&inner, &entry).await {
                 Ok(card) => {
                     failures.remove(&node);
-                    match inner.store().set_card(&node, &card) {
-                        Ok(true) => inner.nodes_changed(&node),
-                        Ok(false) => {}
-                        Err(error) => tracing::error!(%node, %error, "could not store the card"),
-                    }
                     mark_online(&inner, &node);
+                    refresh_card(&inner, &node, card).await;
                     if pulled_at_start.insert(node.clone()) {
                         tokio::spawn(catch_up(inner.clone(), node.clone()));
                     }
@@ -317,6 +335,43 @@ pub(crate) async fn liveness(inner: Arc<Inner>) {
         }
         tokio::time::sleep(Duration::from_secs(1)).await;
     }
+}
+
+/// Reads the extended card when the version of the public card is not the stored one. A node
+/// with no extended card gives its public card.
+async fn refresh_card(inner: &Inner, node: &str, public: AgentCard) {
+    let stored = inner
+        .store()
+        .node(node)
+        .ok()
+        .flatten()
+        .and_then(|record| record.card);
+    if stored.is_some_and(|card| card.version == public.version) {
+        return;
+    }
+    let card = if public.capabilities.extended_agent_card {
+        match call_node(
+            inner,
+            node,
+            method::GET_EXTENDED_AGENT_CARD,
+            serde_json::json!({}),
+        )
+        .await
+        {
+            Ok(Ok(value)) => serde_json::from_value(value).unwrap_or(public),
+            Ok(Err(error)) => {
+                tracing::debug!(%node, error = %error.message, "no extended card");
+                public
+            }
+            Err(error) => {
+                tracing::debug!(%node, %error, "could not read the extended card");
+                return;
+            }
+        }
+    } else {
+        public
+    };
+    store_card(inner, node, &card);
 }
 
 async fn read_card(inner: &Inner, entry: &crate::config::NodeEntry) -> Result<AgentCard, String> {

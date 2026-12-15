@@ -79,6 +79,19 @@ You need [Tailscale](https://tailscale.com) on each device, and Claude Code or C
    description = "This repository"
    ```
 
+   Tell the swarm what the device can do. Agents read this with `find_nodes` and `get_node_card`. The node also finds its tools (git, python3, node, cargo, docker and others) and its hardware (OS, CPU, memory, GPU) by itself:
+
+   ```toml
+   [[skills]]
+   id = "unity-build"
+   name = "Unity builds"
+   description = "Build and test the Unity game."
+   tags = ["unity", "gpu"]
+
+   [tools]
+   extra = ["unity"]       # tools that the node cannot find by itself
+   ```
+
 5. On the Mac, write `~/.config/neohar/cli.toml`:
 
    ```toml
@@ -113,13 +126,14 @@ The data is in `~/.local/share/neohar` on Linux and `~/Library/Application Suppo
 | `nh server` | Runs the server. |
 | `nh node` | Runs the node of this device. |
 | `nh nodes` | Lists the nodes: online or offline, busy, harnesses. |
+| `nh nodes <node> [--json]` | Shows the card of a node: its skills, projects, tools, hardware and profiles. |
 | `nh task new --node <n> --project <p> <prompt>` | Sends a task and follows it to the end. `--detach` prints the reference and stops. `--profile` sets `read-only`, `edit-in-folder` or `full` (the node must allow it in `[profiles]`). `--harness` sets `claude` (the default), `codex` or `any`. |
 | `nh task ls [--node <n>] [--state <s>]` | Lists the tasks, newest first. |
 | `nh task show <node>/<taskId> [--follow]` | Shows a task. `--follow` prints each change until the task ends. |
 | `nh task cancel <node>/<taskId>` | Cancels a task. The node kills the harness. |
 | `nh task answer <node>/<taskId> <text>` | Answers the open question of a task. A number picks an option. The agent continues. |
 | `nh task retry <node>/<taskId> [text]` | Runs a failed task again, in the same session of the harness when it has one. |
-| `nh tui` | Opens the terminal UI: the nodes, the tasks by node and state, one task with its question and result, a new task, answer, cancel and retry. It rings the bell (and on macOS shows a notification) when a task asks a question or ends. Press `?` for the keys. |
+| `nh tui` | Opens the terminal UI: the nodes, the tasks by node and state, one task with its question and result, the card of a node (Enter on a node), a new task, answer, cancel and retry. It rings the bell (and on macOS shows a notification) when a task asks a question or ends. Press `?` for the keys. |
 | `nh token new` | Prints a new token. |
 
 ## What comes next

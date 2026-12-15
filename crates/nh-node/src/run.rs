@@ -18,7 +18,12 @@ use crate::{Inner, failed_status};
 pub(crate) const PROGRESS_EVERY: Duration = Duration::from_secs(5);
 
 /// The node tools that every agent gets.
-pub(crate) const TOOLS: &[&str] = &["report_progress", "ask_question"];
+pub(crate) const TOOLS: &[&str] = &[
+    "report_progress",
+    "ask_question",
+    "find_nodes",
+    "get_node_card",
+];
 
 /// What one turn runs.
 pub(crate) struct Turn {

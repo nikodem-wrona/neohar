@@ -7,6 +7,7 @@
 mod app;
 mod backup;
 pub mod config;
+mod registry;
 mod sync;
 
 use std::collections::HashSet;
@@ -111,6 +112,7 @@ impl Server {
     pub fn router(&self) -> Router {
         Router::new()
             .route("/push/{node}", post(sync::push))
+            .route("/registry", post(registry::handle))
             .route("/app", any(app::upgrade))
             .with_state(self.inner.clone())
     }

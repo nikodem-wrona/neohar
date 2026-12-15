@@ -26,6 +26,17 @@ pub struct Connection {
     server: Option<String>,
 }
 
+#[derive(Args)]
+pub struct NodesArgs {
+    /// Show the card of this node: its skills, projects, tools, hardware and profiles.
+    node: Option<String>,
+    /// Print the card as JSON.
+    #[arg(long, requires = "node")]
+    json: bool,
+    #[command(flatten)]
+    connection: Connection,
+}
+
 #[derive(Subcommand)]
 pub enum TaskCommand {
     /// Send a task to a node. Follows it to the end unless --detach is given.
@@ -172,8 +183,19 @@ fn split_ref(task: &str) -> anyhow::Result<(&str, &str)> {
         .context("give the task as <node>/<taskId>")
 }
 
-pub async fn nodes(connection: &Connection) -> anyhow::Result<ExitCode> {
-    let client = connect(&target(connection)?).await?;
+pub async fn nodes(args: &NodesArgs) -> anyhow::Result<ExitCode> {
+    let client = connect(&target(&args.connection)?).await?;
+    if let Some(node) = &args.node {
+        let card = client.node_card(node).await?;
+        if args.json {
+            println!("{}", serde_json::to_string_pretty(&card)?);
+        } else {
+            for line in card_lines(&card) {
+                println!("{line}");
+            }
+        }
+        return Ok(ExitCode::SUCCESS);
+    }
     let nodes = client.nodes().await?;
     if nodes.is_empty() {
         println!("No nodes. Add [[nodes]] to server.toml.");
@@ -579,4 +601,112 @@ pub(crate) fn time(text: &str) -> String {
 
 fn now() -> String {
     time(&nh_a2a::now())
+}
+
+/// The extended card of a node as lines of text, for `nh nodes <node>` and the node page of
+/// `nh tui`.
+pub(crate) fn card_lines(card: &nh_a2a::types::AgentCard) -> Vec<String> {
+    use nh_a2a::ext::{DeviceInfo, ToolInfo, uri};
+
+    let list = |uri: &str, key: &str| -> Vec<Value> {
+        card.extension(uri)
+            .and_then(|params| params.get(key))
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default()
+    };
+    let text = |value: &Value, key: &str| -> String {
+        value
+            .get(key)
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_owned()
+    };
+    let mut lines = vec![format!("{}  (card {})", card.name, card.version)];
+    if !card.description.is_empty() {
+        lines.push(card.description.clone());
+    }
+    lines.push(String::new());
+    if let Some(device) = card
+        .extension(uri::DEVICE)
+        .and_then(|params| serde_json::from_value::<DeviceInfo>(params.clone()).ok())
+    {
+        let mut parts = vec![format!("{} {}", device.os, device.arch)];
+        if let Some(cpu) = &device.cpu {
+            parts.push(cpu.clone());
+        }
+        if device.cpus > 0 {
+            parts.push(format!("{} CPUs", device.cpus));
+        }
+        if let Some(memory) = device.memory_gb {
+            parts.push(format!("{memory} GB"));
+        }
+        if let Some(gpu) = &device.gpu {
+            parts.push(format!("GPU {gpu}"));
+        }
+        lines.push(format!("Device:    {}", parts.join(", ")));
+    }
+    let harnesses: Vec<String> = list(uri::HARNESSES, "harnesses")
+        .iter()
+        .map(|h| format!("{} {}", text(h, "id"), text(h, "version")))
+        .collect();
+    lines.push(format!("Harnesses: {}", or_none(&harnesses)));
+    let profiles: Vec<String> = list(uri::PROFILES, "profiles")
+        .iter()
+        .filter_map(|p| p.as_str().map(str::to_owned))
+        .collect();
+    if !profiles.is_empty() {
+        lines.push(format!("Profiles:  {}", profiles.join(", ")));
+    }
+    let tools: Vec<String> = list(uri::TOOLS, "tools")
+        .into_iter()
+        .filter_map(|t| serde_json::from_value::<ToolInfo>(t).ok())
+        .map(|t| match t.version {
+            Some(version) => format!("{} {version}", t.name),
+            None => t.name,
+        })
+        .collect();
+    if card.extension(uri::TOOLS).is_some() {
+        lines.push(format!("Tools:     {}", or_none(&tools)));
+    }
+    lines.push(String::new());
+    lines.push("Skills:".into());
+    if card.skills.is_empty() {
+        lines.push("  (none)".into());
+    }
+    for skill in &card.skills {
+        let mut line = format!("  {}: {}", skill.id, skill.name);
+        if !skill.tags.is_empty() {
+            line.push_str(&format!(" [{}]", skill.tags.join(", ")));
+        }
+        lines.push(line);
+        if !skill.description.is_empty() {
+            lines.push(format!("    {}", skill.description));
+        }
+    }
+    if card.extension(uri::PROJECTS).is_some() {
+        lines.push(String::new());
+        lines.push("Projects:".into());
+        let projects = list(uri::PROJECTS, "projects");
+        if projects.is_empty() {
+            lines.push("  (none)".into());
+        }
+        for project in projects {
+            let mut line = format!("  {}: {}", text(&project, "id"), text(&project, "path"));
+            let description = text(&project, "description");
+            if !description.is_empty() {
+                line.push_str(&format!("  - {description}"));
+            }
+            lines.push(line);
+        }
+    }
+    lines
+}
+
+fn or_none(items: &[String]) -> String {
+    if items.is_empty() {
+        "(none)".into()
+    } else {
+        items.join(", ")
+    }
 }

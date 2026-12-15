@@ -8,6 +8,7 @@ mod awake;
 mod backup;
 mod card;
 pub mod config;
+mod detect;
 mod local;
 pub mod mcp;
 mod push;
@@ -72,6 +73,12 @@ pub(crate) struct Inner {
     pub(crate) awake: Mutex<Option<awake::Awake>>,
     /// The folder of the server backups that this node keeps.
     pub(crate) backups: PathBuf,
+    /// The tools and the hardware that detection found.
+    pub(crate) detected: Mutex<detect::Detected>,
+    /// The version of the card that the server has; empty until a push succeeds.
+    pub(crate) pushed_card: Mutex<String>,
+    /// The last answers of the registry of the server, by request, for when it is down.
+    pub(crate) registry_cache: Mutex<HashMap<String, serde_json::Value>>,
 }
 
 impl Inner {
@@ -107,6 +114,12 @@ impl Inner {
 
     pub(crate) fn running(&self) -> MutexGuard<'_, HashMap<String, watch::Sender<bool>>> {
         self.running
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    pub(crate) fn detected(&self) -> MutexGuard<'_, detect::Detected> {
+        self.detected
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
@@ -213,6 +226,12 @@ impl Node {
                 limits: Mutex::new(HashMap::new()),
                 awake: Mutex::new(None),
                 backups: db.with_file_name("backups"),
+                detected: Mutex::new(detect::Detected {
+                    tools: Vec::new(),
+                    device: detect::basic_device(),
+                }),
+                pushed_card: Mutex::new(String::new()),
+                registry_cache: Mutex::new(HashMap::new()),
             }),
         };
         Ok(node)
@@ -253,6 +272,7 @@ impl Node {
             }
         });
         tokio::spawn(push::run(self.inner.clone()));
+        tokio::spawn(push::cards(self.inner.clone()));
         run::recover(&self.inner)?;
         axum::serve(listener, self.router()).await?;
         Ok(())

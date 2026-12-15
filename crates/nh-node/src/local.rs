@@ -8,7 +8,7 @@ use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::post;
-use nh_a2a::ext::Question;
+use nh_a2a::ext::{FindNodes, NodeCardRequest, Question, registry};
 use nh_a2a::types::TaskState;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -126,6 +126,103 @@ async fn call(
                 Err(error) => result(format!("The node could not store it: {error}"), true),
             }
         }
+        "find_nodes" => {
+            let tags = call
+                .arguments
+                .get("tags")
+                .and_then(Value::as_array)
+                .map(|list| {
+                    list.iter()
+                        .filter_map(Value::as_str)
+                        .map(str::to_owned)
+                        .collect::<Vec<_>>()
+                })
+                .filter(|list| !list.is_empty());
+            let params = serde_json::to_value(FindNodes { tags }).unwrap_or_default();
+            registry(&inner, registry::FIND, params).await
+        }
+        "get_node_card" => {
+            let node = text("node");
+            if node.is_empty() {
+                return result("Give the id of the node.", true);
+            }
+            let params = serde_json::to_value(NodeCardRequest { node }).unwrap_or_default();
+            registry(&inner, registry::CARD, params).await
+        }
         other => result(format!("No tool {other}."), true),
     }
+}
+
+/// Calls the registry of the server (`/registry`, protocol section 9) and gives the result as
+/// JSON text. When the server does not answer, the last answer to the same call is used.
+async fn registry(inner: &Inner, method: &str, params: Value) -> Response {
+    let key = format!("{method} {params}");
+    match call_registry(inner, method, params).await {
+        Ok(value) => {
+            inner
+                .registry_cache
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .insert(key, value.clone());
+            result(pretty(&value), false)
+        }
+        Err(Failure::Refused(message)) => result(message, true),
+        Err(Failure::Down(error)) => {
+            let cached = inner
+                .registry_cache
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .get(&key)
+                .cloned();
+            match cached {
+                Some(value) => result(
+                    format!(
+                        "The server did not answer; this is its last answer, which can be old.\n{}",
+                        pretty(&value)
+                    ),
+                    false,
+                ),
+                None => result(format!("The server did not answer: {error}"), true),
+            }
+        }
+    }
+}
+
+enum Failure {
+    /// The server answered with an error: the text for the agent.
+    Refused(String),
+    /// No answer.
+    Down(String),
+}
+
+async fn call_registry(inner: &Inner, method: &str, params: Value) -> Result<Value, Failure> {
+    let url = format!("{}/registry", inner.config.server.url.trim_end_matches('/'));
+    let request = nh_a2a::rpc::Request::new(Value::from(1), method, params);
+    let response = inner
+        .http
+        .post(url)
+        .bearer_auth(&inner.config.server.token)
+        .json(&request)
+        .send()
+        .await
+        .map_err(|error| Failure::Down(error.to_string()))?;
+    if !response.status().is_success() {
+        return Err(Failure::Down(format!(
+            "the server answered {}",
+            response.status()
+        )));
+    }
+    let response: nh_a2a::rpc::Response = response
+        .json()
+        .await
+        .map_err(|error| Failure::Down(error.to_string()))?;
+    match (response.result, response.error) {
+        (_, Some(error)) => Err(Failure::Refused(error.message)),
+        (Some(value), None) => Ok(value),
+        (None, None) => Err(Failure::Down("an empty answer".into())),
+    }
+}
+
+fn pretty(value: &Value) -> String {
+    serde_json::to_string_pretty(value).unwrap_or_default()
 }

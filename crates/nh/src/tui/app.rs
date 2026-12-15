@@ -34,11 +34,19 @@ pub const HARNESSES: [&str; 3] = ["claude", "codex", "any"];
 #[derive(Clone, Debug, PartialEq)]
 pub enum Action {
     Reload,
-    Open { node: String, task_id: String },
+    Open {
+        node: String,
+        task_id: String,
+    },
     Create(CreateTask),
     Answer(AnswerTask),
-    Cancel { node: String, task_id: String },
+    Cancel {
+        node: String,
+        task_id: String,
+    },
     Retry(RetryTask),
+    /// Read the card of a node for its page.
+    OpenNode(String),
 }
 
 /// Which list the arrow keys move in.
@@ -121,6 +129,8 @@ pub struct App {
     /// An index into [`App::visible`].
     pub task_cursor: usize,
     pub detail: Option<TaskDetail>,
+    /// The card of the node page, when it is open.
+    pub card: Option<nh_a2a::types::AgentCard>,
     pub scroll: u16,
     pub modal: Option<Modal>,
     pub status: String,
@@ -138,6 +148,7 @@ impl App {
             nodes: Vec::new(),
             tasks: Vec::new(),
             focus: Focus::Tasks,
+            card: None,
             node_cursor: 0,
             state_filter: 0,
             task_cursor: 0,
@@ -242,6 +253,9 @@ impl App {
         if let Some(modal) = self.modal.take() {
             return self.on_modal_key(modal, key);
         }
+        if self.card.is_some() {
+            return self.on_card_key(key);
+        }
         if self.detail.is_some() {
             return self.on_detail_key(key);
         }
@@ -268,7 +282,14 @@ impl App {
             KeyCode::Char('n') => self.open_new_form(),
             KeyCode::Enter => {
                 if self.focus == Focus::Nodes {
-                    self.focus = Focus::Tasks;
+                    match self
+                        .node_cursor
+                        .checked_sub(1)
+                        .and_then(|i| self.nodes.get(i))
+                    {
+                        Some(node) => return Some(Action::OpenNode(node.node.clone())),
+                        None => self.focus = Focus::Tasks,
+                    }
                 } else if let Some(row) = self.selected_task() {
                     return Some(Action::Open {
                         node: row.node.clone(),
@@ -315,6 +336,28 @@ impl App {
             prompt: String::new(),
             field: Field::Project,
         }));
+    }
+
+    fn on_card_key(&mut self, key: KeyEvent) -> Option<Action> {
+        match key.code {
+            KeyCode::Esc | KeyCode::Char('q') | KeyCode::Backspace => {
+                self.card = None;
+                self.scroll = 0;
+            }
+            KeyCode::Char('?') => self.modal = Some(Modal::Help),
+            KeyCode::Up | KeyCode::Char('k') => self.scroll = self.scroll.saturating_sub(1),
+            KeyCode::Down | KeyCode::Char('j') => self.scroll = self.scroll.saturating_add(1),
+            KeyCode::PageUp => self.scroll = self.scroll.saturating_sub(10),
+            KeyCode::PageDown => self.scroll = self.scroll.saturating_add(10),
+            KeyCode::Char('g') | KeyCode::F(5) => {
+                return self
+                    .card
+                    .as_ref()
+                    .map(|card| Action::OpenNode(card.name.clone()));
+            }
+            _ => {}
+        }
+        None
     }
 
     fn on_detail_key(&mut self, key: KeyEvent) -> Option<Action> {

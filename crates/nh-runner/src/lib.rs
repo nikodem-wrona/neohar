@@ -20,6 +20,7 @@ use tokio::sync::{mpsc, watch};
 pub use claude::Claude;
 pub use codex::Codex;
 pub use git::{Change, ChangedFile, Snapshot};
+pub use process::program_version;
 
 /// The rule text that every run gets (protocol section 10).
 pub const RULES: &str = "You run as a task of neohar, without a person at the terminal. \

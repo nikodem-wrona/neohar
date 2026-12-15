@@ -59,6 +59,8 @@ async fn dispatch(inner: &Arc<Inner>, name: &str, params: Value) -> Result<Value
         method::CANCEL_TASK => cancel_task(inner, parse(params)?).await,
         method::GET_EVENTS => get_events(inner, parse(params)?),
         method::LIST_TASKS => list_tasks(inner, parse(params)?),
+        method::GET_EXTENDED_AGENT_CARD => serde_json::to_value(crate::card::extended(inner))
+            .map_err(|error| RpcError::new(code::INTERNAL, error.to_string())),
         _ => Err(RpcError::new(
             code::METHOD_NOT_FOUND,
             format!("no method {name}"),

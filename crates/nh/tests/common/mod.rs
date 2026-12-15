@@ -133,6 +133,19 @@ claude = "{claude}"
         Self { dir, server_port }
     }
 
+    /// Adds `text` at the end of the `node.toml` of node `id`.
+    pub fn append_node(&self, id: &str, text: &str) {
+        let name = if id == "mac-1" {
+            "node.toml".to_owned()
+        } else {
+            format!("node-{id}.toml")
+        };
+        let path = self.dir.path().join("config").join(name);
+        let mut config = std::fs::read_to_string(&path).unwrap();
+        config.push_str(text);
+        std::fs::write(path, config).unwrap();
+    }
+
     /// Adds `text` at the end of `server.toml`.
     pub fn append_server(&self, text: &str) {
         let path = self.dir.path().join("config/server.toml");

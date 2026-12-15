@@ -181,6 +181,10 @@ async fn call(
 ) -> Result<Value, RpcError> {
     match name {
         method::NODES_LIST => to_value(&inner.store().node_rows().map_err(internal)?),
+        method::NODES_CARD => {
+            let request: nh_a2a::ext::NodeCardRequest = parse(params)?;
+            to_value(&crate::registry::card(inner, &request.node)?)
+        }
         method::TASKS_LIST => {
             let list: ListTasks = parse(params)?;
             let page = inner

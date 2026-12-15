@@ -184,11 +184,18 @@ pub(crate) async fn cancelled(cancel: &mut tokio::sync::watch::Receiver<bool>) {
 
 /// The version that `<program> --version` prints: the first word that starts with a digit.
 pub(crate) async fn version(program: &std::path::Path) -> Option<String> {
+    program_version(program, &["--version"]).await
+}
+
+/// The version that `program <args>` prints: the first word that starts with a digit, on stdout
+/// or else on stderr. `None` when the program does not start, fails or takes 10 s.
+pub async fn program_version(program: &std::path::Path, args: &[&str]) -> Option<String> {
     let output = tokio::time::timeout(
         std::time::Duration::from_secs(10),
         Command::new(resolve(program))
-            .arg("--version")
+            .args(args)
             .stdin(std::process::Stdio::null())
+            .kill_on_drop(true)
             .output(),
     )
     .await
@@ -197,9 +204,16 @@ pub(crate) async fn version(program: &std::path::Path) -> Option<String> {
     if !output.status.success() {
         return None;
     }
-    let text = String::from_utf8_lossy(&output.stdout);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let text = if stdout.trim().is_empty() {
+        stderr
+    } else {
+        stdout
+    };
     text.split_whitespace()
         .find(|word| word.starts_with(|c: char| c.is_ascii_digit()))
+        .map(|word| word.trim_end_matches(|c: char| !c.is_ascii_alphanumeric()))
         .or_else(|| text.split_whitespace().next())
         .map(str::to_owned)
 }

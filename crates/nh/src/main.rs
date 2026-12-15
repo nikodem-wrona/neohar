@@ -30,8 +30,8 @@ enum Command {
     Server(ServerArgs),
     /// Run the node of this device: an A2A server that runs tasks with the harnesses.
     Node(ConfigArg),
-    /// List the nodes and their state.
-    Nodes(cli::Connection),
+    /// List the nodes and their state, or show the card of one node.
+    Nodes(cli::NodesArgs),
     /// Send, list, show and cancel tasks.
     #[command(subcommand)]
     Task(cli::TaskCommand),
@@ -130,7 +130,7 @@ async fn run(command: Command) -> anyhow::Result<ExitCode> {
             node(arg.config).await?;
             Ok(ExitCode::SUCCESS)
         }
-        Command::Nodes(connection) => cli::nodes(&connection).await,
+        Command::Nodes(args) => cli::nodes(&args).await,
         Command::Task(task) => cli::task(task).await,
         Command::Tui(connection) => tui::run(&connection).await,
         Command::Mcp(args) => {

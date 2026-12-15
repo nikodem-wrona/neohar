@@ -77,3 +77,65 @@ async fn push_some(inner: &Inner, url: &str) -> Result<bool, String> {
     }
     Ok(true)
 }
+
+/// How often the node detects its tools and hardware again.
+const REDETECT: Duration = Duration::from_secs(3600);
+/// How often the node checks that the server has its card.
+const CARD_CHECK: Duration = Duration::from_secs(30);
+
+/// Detects the tools and the hardware, and pushes the extended card to the server when its
+/// version changes (protocol section 8, "Card push"). The server also reads the card in its
+/// liveness check, so a push that fails is tried again but is not needed.
+pub(crate) async fn cards(inner: Arc<Inner>) {
+    let url = format!(
+        "{}/push/{}",
+        inner.config.server.url.trim_end_matches('/'),
+        inner.config.id
+    );
+    let mut detected_at: Option<tokio::time::Instant> = None;
+    loop {
+        if detected_at.is_none_or(|at| at.elapsed() >= REDETECT) {
+            let found = crate::detect::detect(&inner.config.tools.extra).await;
+            tracing::debug!(
+                tools = found.tools.len(),
+                "detected the tools of the device"
+            );
+            *inner.detected() = found;
+            detected_at = Some(tokio::time::Instant::now());
+        }
+        let card = crate::card::extended(&inner);
+        let pushed = inner
+            .pushed_card
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        if pushed != card.version {
+            let version = card.version.clone();
+            let body = nh_a2a::ext::CardPush {
+                kind: "card".into(),
+                card,
+            };
+            let sent = inner
+                .http
+                .post(&url)
+                .bearer_auth(&inner.config.server.token)
+                .json(&body)
+                .send()
+                .await;
+            match sent {
+                Ok(response) if response.status().is_success() => {
+                    tracing::info!(%version, "pushed the card");
+                    *inner
+                        .pushed_card
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner) = version;
+                }
+                Ok(response) => {
+                    tracing::debug!(status = %response.status(), "the server refused the card");
+                }
+                Err(error) => tracing::debug!(%error, "could not push the card"),
+            }
+        }
+        tokio::time::sleep(CARD_CHECK).await;
+    }
+}

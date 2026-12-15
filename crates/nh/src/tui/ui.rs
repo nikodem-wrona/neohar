@@ -34,14 +34,18 @@ pub fn draw(frame: &mut Frame, app: &App) {
     ])
     .areas(frame.area());
     draw_top(frame, app, top);
-    match &app.detail {
-        Some(detail) => draw_detail(frame, app, detail, body),
-        None => draw_lists(frame, app, body),
+    match (&app.card, &app.detail) {
+        (Some(card), _) => draw_card(frame, app, card, body),
+        (None, Some(detail)) => draw_detail(frame, app, detail, body),
+        (None, None) => draw_lists(frame, app, body),
     }
-    let keys = match (&app.modal, &app.detail) {
-        (Some(_), _) => "Enter: send  Esc: close",
-        (None, Some(_)) => "a: answer  c: cancel  r: retry  ↑↓: scroll  Esc: back  ?: help",
-        (None, None) => "n: new task  Enter: open  Tab: nodes/tasks  s: state  q: quit  ?: help",
+    let keys = match (&app.modal, &app.card, &app.detail) {
+        (Some(_), _, _) => "Enter: send  Esc: close",
+        (None, Some(_), _) => "↑↓: scroll  g: reload  Esc: back  ?: help",
+        (None, None, Some(_)) => "a: answer  c: cancel  r: retry  ↑↓: scroll  Esc: back  ?: help",
+        (None, None, None) => {
+            "n: new task  Enter: open  Tab: nodes/tasks  s: state  q: quit  ?: help"
+        }
     };
     let line = Line::from(vec![
         Span::raw(app.status.clone()),
@@ -252,6 +256,18 @@ pub fn detail_lines(detail: &TaskDetail) -> Vec<Line<'static>> {
     lines
 }
 
+fn draw_card(frame: &mut Frame, app: &App, card: &nh_a2a::types::AgentCard, area: Rect) {
+    let lines: Vec<Line> = crate::cli::card_lines(card)
+        .into_iter()
+        .map(Line::raw)
+        .collect();
+    let paragraph = Paragraph::new(lines)
+        .block(Block::bordered().title(format!(" Node {} ", card.name)))
+        .wrap(Wrap { trim: false })
+        .scroll((app.scroll, 0));
+    frame.render_widget(paragraph, area);
+}
+
 fn draw_detail(frame: &mut Frame, app: &App, detail: &TaskDetail, area: Rect) {
     let paragraph = Paragraph::new(detail_lines(detail))
         .block(Block::bordered().title(format!(" {} ", detail.row.title)))
@@ -294,9 +310,10 @@ fn field<'a>(label: &'a str, value: String, active: bool) -> Line<'a> {
 fn draw_modal(frame: &mut Frame, app: &App, modal: &Modal) {
     match modal {
         Modal::Help => {
-            let inner = popup(frame, "Keys", 60, 16);
+            let inner = popup(frame, "Keys", 60, 17);
             let text = [
                 "Lists:   ↑↓ or j k move, Tab nodes/tasks, Enter open",
+                "         Enter on a node opens its card",
                 "         s steps through the states, n new task",
                 "         g reloads, q quits",
                 "A task:  a answers the question (a number picks an option)",
@@ -402,6 +419,46 @@ mod tests {
             text.push('\n');
         }
         text
+    }
+
+    #[test]
+    fn opens_and_draws_the_page_of_a_node() {
+        use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+        let key = |code| KeyEvent::new(code, KeyModifiers::NONE);
+        let mut app = App::new("ws://pi:7700/app".into());
+        app.set_nodes(vec![node("mac-1", true), node("win", true)]);
+        app.on_key(key(KeyCode::Tab));
+        app.on_key(key(KeyCode::Down));
+        app.on_key(key(KeyCode::Down));
+        assert_eq!(
+            app.on_key(key(KeyCode::Enter)),
+            Some(crate::tui::app::Action::OpenNode("win".into()))
+        );
+        app.card = Some(
+            serde_json::from_value(serde_json::json!({
+                "name": "win",
+                "description": "Windows PC with an RTX GPU",
+                "version": "abc",
+                "capabilities": {"extensions": [
+                    {"uri": "urn:neohar:ext:device:v1", "params": {"os": "windows", "arch": "x86_64", "cpus": 16, "memoryGb": 31.9, "gpu": "RTX 4080"}},
+                    {"uri": "urn:neohar:ext:tools:v1", "params": {"tools": [{"name": "git", "version": "2.47.0"}, {"name": "unity"}]}}
+                ]},
+                "skills": [{"id": "unity-build", "name": "Unity builds", "description": "", "tags": ["unity"]}]
+            }))
+            .unwrap(),
+        );
+        let text = screen(&app);
+        for needle in [
+            "Node win",
+            "Windows PC with an RTX GPU",
+            "windows x86_64, 16 CPUs, 31.9 GB, GPU RTX 4080",
+            "git 2.47.0, unity",
+            "unity-build: Unity builds [unity]",
+        ] {
+            assert!(text.contains(needle), "no {needle:?} in:\n{text}");
+        }
+        assert_eq!(app.on_key(key(KeyCode::Esc)), None);
+        assert!(app.card.is_none());
     }
 
     #[test]

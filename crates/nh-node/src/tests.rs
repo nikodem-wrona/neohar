@@ -219,7 +219,7 @@ async fn rejects_an_unknown_project_and_a_bad_token() {
         .unwrap();
     assert_eq!(card["name"], "mac-1");
     assert_eq!(
-        card["capabilities"]["extensions"][2]["params"]["harnesses"][0]["version"],
+        card["capabilities"]["extensions"][3]["params"]["harnesses"][0]["version"],
         "9.9.9"
     );
 }
@@ -363,7 +363,7 @@ async fn runs_codex_and_picks_a_harness_for_any() {
         .await
         .unwrap();
     assert_eq!(
-        card["capabilities"]["extensions"][2]["params"]["harnesses"][1]["version"],
+        card["capabilities"]["extensions"][3]["params"]["harnesses"][1]["version"],
         "0.177.4"
     );
 
@@ -416,4 +416,41 @@ async fn runs_codex_and_picks_a_harness_for_any() {
     .unwrap();
     assert_eq!(second["tasks"].as_array().unwrap().len(), 1);
     assert_eq!(second["nextPageToken"], "");
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn gives_the_extended_card_with_the_same_version() {
+    let h = start("echo hi > CONTRIBUTORS").await;
+    let public: nh_a2a::types::AgentCard = reqwest::Client::new()
+        .get(format!("{}/.well-known/agent-card.json", h.url))
+        .bearer_auth(TOKEN)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert!(public.capabilities.extended_agent_card);
+    assert!(public.extension(nh_a2a::ext::uri::DEVICE).is_none());
+    assert!(public.extension(nh_a2a::ext::uri::PROJECTS).is_none());
+    let extended: nh_a2a::types::AgentCard = serde_json::from_value(
+        call(&h.url, "GetExtendedAgentCard", json!({}))
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(extended.version, public.version);
+    let projects = extended.extension(nh_a2a::ext::uri::PROJECTS).unwrap();
+    assert_eq!(projects["projects"][0]["id"], "neohar");
+    assert_eq!(
+        projects["projects"][0]["path"],
+        h.project.display().to_string()
+    );
+    let profiles = extended.extension(nh_a2a::ext::uri::PROFILES).unwrap();
+    assert_eq!(profiles["profiles"], json!(["edit-in-folder"]));
+    assert!(extended.extension(nh_a2a::ext::uri::TOOLS).is_some());
+    let device = extended.extension(nh_a2a::ext::uri::DEVICE).unwrap();
+    assert_eq!(device["os"], std::env::consts::OS);
+    assert_eq!(device["arch"], std::env::consts::ARCH);
 }

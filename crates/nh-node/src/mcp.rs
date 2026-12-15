@@ -25,6 +25,18 @@ pub fn tools() -> Value {
                 "text": {"type": "string"},
                 "options": {"type": "array", "items": {"type": "string"}}
             }, "required": ["text"]}
+        },
+        {
+            "name": "find_nodes",
+            "description": "List the machines (nodes) of the swarm: their description, skills, harnesses, and whether they are online and busy. Give tags to keep only the nodes with a skill that has one of them.",
+            "inputSchema": {"type": "object", "properties": {
+                "tags": {"type": "array", "items": {"type": "string"}}
+            }}
+        },
+        {
+            "name": "get_node_card",
+            "description": "Read the full card of one node: its skills, projects, tools with versions, hardware (OS, CPU, memory, GPU) and permission profiles.",
+            "inputSchema": {"type": "object", "properties": {"node": {"type": "string"}}, "required": ["node"]}
         }
     ])
 }

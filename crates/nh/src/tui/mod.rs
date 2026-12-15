@@ -178,6 +178,14 @@ async fn perform(client: &Client, app: &mut App, action: Action) -> Result<(), n
     match action {
         Action::Reload => reload(client, app).await?,
         Action::Open { node, task_id } => open(client, app, &node, &task_id).await?,
+        Action::OpenNode(node) => match client.node_card(&node).await {
+            Ok(card) => {
+                app.card = Some(card);
+                app.scroll = 0;
+            }
+            Err(nh_client::Error::Rpc(error)) => app.set_status(error.message),
+            Err(error) => return Err(error),
+        },
         Action::Create(create) => match client.create(&create).await {
             Ok(created) => {
                 app.set_status(delivery(created.delivery, "Sent."));

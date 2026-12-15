@@ -68,13 +68,15 @@ The node builds its card from `node.toml` and from detection ([architecture](../
 }
 ```
 
-`version` is the time of the last change and a short hash of the card; the server stores a card only when the hash changes. The extended card (`GetExtendedAgentCard`, token needed) adds these extensions to `capabilities.extensions`:
+`version` is a hash of the extended card (16 hex digits). The public card and the extended card carry the same `version`, so a reader of the public card knows when the extended card changed; the server stores a card only when the hash changes. The extended card (`GetExtendedAgentCard`, token needed) adds these extensions to `capabilities.extensions`:
 
 | URI | `params` |
 |---|---|
 | `urn:neohar:ext:projects:v1` | `projects: [{id, path, description}]`. The allowlist: a task runs only in one of these paths. |
-| `urn:neohar:ext:tools:v1` | `tools: [{name, version}]`, detected plus the extra names of `node.toml` |
-| `urn:neohar:ext:device:v1` | `{os, arch, cpu, memoryGb, gpu}` |
+| `urn:neohar:ext:tools:v1` | `tools: [{name, version?}]`, detected plus the extra names of `node.toml`. An extra name that does not print a version has no `version`. |
+| `urn:neohar:ext:device:v1` | `{os, arch, cpu?, cpus, memoryGb?, gpu?}`. `os` and `arch` are the names of Rust (`macos`, `windows`, `linux`; `aarch64`, `x86_64`). |
+
+**Detection** (slice 6). At start and then every hour, the node runs `--version` (or `version`, `-version`) of the tools that it knows: git, gh, python3, node, bun, deno, cargo, go, java, dotnet, swift, docker, ffmpeg, and of each extra name. It reads the hardware from `/proc` and `nvidia-smi` (Linux), `sysctl` and `system_profiler` (macOS) or `Get-CimInstance` (Windows).
 | `urn:neohar:ext:profiles:v1` | `profiles: ["read-only", "edit-in-folder", "full"]` |
 
 ### `node.toml`
@@ -226,7 +228,7 @@ While a turn of the task still runs (the agent asked and has not ended its turn 
 
 **Push.** For every event in its log, the node POSTs the A2A `StreamResponse` (`statusUpdate` or `artifactUpdate`) to `http://pi:7700/push/<node-id>` with its bearer token, whatever push config the task has. If the task has a push config (a delegation), the node also POSTs the event there with the config's token in the `X-A2A-Notification-Token` header (check the header name against the spec in slice 1). The event's `metadata` carries `{"neohar.seq": 1234, "neohar.nodeId": "win"}`. The server answers 204 after it stored the event (or when it has it already); anything else leaves the event unpushed and the node retries. When the `seq` is not `last + 1`, the server answers 409 and pulls (below); the retry of the node then finds the event stored.
 
-**Card push.** When its card hash changes, the node POSTs `{"kind": "card", "card": <extended card>}` to `http://pi:7700/push/<node-id>`.
+**Card push.** When its card hash changes, the node POSTs `{"kind": "card", "card": <extended card>}` to `http://pi:7700/push/<node-id>`. The server answers 204, or 403 when the `name` of the card is not the node of the token. When the push fails, the node tries again every 30 s.
 
 **Catch-up.** The server calls this method on the node:
 
@@ -240,7 +242,7 @@ The node deletes pushed events beyond the newest `log_keep` (default 100000). Th
 
 **Outbox.** The server keeps every `SendMessage` it could not deliver. It retries after 5 s, doubling up to 5 min, without limit, and at once when the node pushes anything. The `messageId` stays the same on every retry.
 
-**Liveness.** The server calls `GET /.well-known/agent-card.json` on each online node every 30 s, and on each offline node every 5 s, so a node that starts or wakes is seen soon. Three failures in a row mark the node offline.
+**Liveness.** The server calls `GET /.well-known/agent-card.json` on each online node every 30 s, and on each offline node every 5 s, so a node that starts or wakes is seen soon. Three failures in a row mark the node offline. When the `version` of the public card is not the version of the stored card, the server reads the extended card with `GetExtendedAgentCard` and stores it.
 
 **Backup** (slice 5). With `[backup] node = "<node>"` in `server.toml` (and `every_hours`, default 24; `delay_secs`, default 600), the server writes its own tables (the registry, the outbox, the answers, the repeated requests; no replica) to one SQLite file and sends it as `POST http://<node>/backup/server` with the `call_token` of that node and the file as the body. The node answers 204 and keeps the newest seven files as `backups/server-<time>.db` next to its database. `nh server restore <file>` puts a file in place of `server.db`; the replica then comes back from the nodes (catch-up from `seq` 0, or a full resync).
 
@@ -258,7 +260,7 @@ Each harness gets the MCP server `nh mcp --task <taskId>` (stdio), which talks t
 | `ask_node` | `{node, question}` | same as `delegate_task` | a delegation with `profile: "read-only"` and no project; the child's result text comes back as the answer |
 | `send_message` | `{task: "<node>/<taskId>", text}` | `ok` | section 7 |
 
-The registry endpoint on the server (`/registry`, JSON-RPC, node token) has two methods: `registry.find({tags?})` and `registry.card({node})`. The node caches the last answer and uses it when the server is down.
+The registry endpoint on the server (`/registry`, JSON-RPC, the token of any node) has two methods: `registry.find({tags?})` and `registry.card({node})`. With `tags`, `registry.find` gives only the nodes with a skill that has one of the tags (letter case does not matter). `registry.card` gives `-32061` for a node that is not in `server.toml` and `-32052` when the server has no card of the node yet. The node caches the last answer to each call and uses it when the server is down, with a note that it can be old.
 
 **Child result back to the parent.** Two paths, so a sleeping parent node loses nothing:
 1. Fast path: the parent's node names its own `/push` endpoint in the delegation's `taskPushNotificationConfig`. The child's node posts the child's events there once each, best effort, with no retry.
