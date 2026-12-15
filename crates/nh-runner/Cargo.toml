@@ -12,6 +12,7 @@ rust-version.workspace = true
 workspace = true
 
 [dependencies]
+jiff.workspace = true
 nh-a2a.workspace = true
 serde.workspace = true
 serde_json.workspace = true

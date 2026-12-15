@@ -42,69 +42,108 @@ pub struct Setup {
 
 impl Setup {
     pub fn new(claude: &str) -> Self {
+        Self::with(claude, &["mac-1"], "")
+    }
+
+    /// A server and the nodes `ids`. `mac-1` reads `config/node.toml` and works in `neohar/`;
+    /// another node reads `config/node-<id>.toml` and works in `neohar-<id>/`. `node_extra`
+    /// goes at the top of each `node.toml`.
+    pub fn with(claude: &str, ids: &[&str], node_extra: &str) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
-        let project = root.join("neohar");
-        std::fs::create_dir(&project).unwrap();
-        let init = std::process::Command::new("git")
-            .args(["init", "-q"])
-            .current_dir(&project)
-            .status()
-            .unwrap();
-        assert!(init.success());
         let claude = script(root, "claude", claude);
         let server_port = free_port();
-        let node_port = free_port();
-        for name in ["config", "data", "server-data", "node-data"] {
+        for name in ["config", "data", "server-data"] {
             std::fs::create_dir(root.join(name)).unwrap();
         }
-        std::fs::write(
-            root.join("config/server.toml"),
-            format!(
-                r#"listen = "127.0.0.1:{server_port}"
+        let mut server = format!(
+            r#"listen = "127.0.0.1:{server_port}"
 data_dir = "{data}"
-[[nodes]]
-id = "mac-1"
-url = "http://127.0.0.1:{node_port}"
-token = "{SERVER_TOKEN}"
-call_token = "{NODE_TOKEN}"
 [[apps]]
 id = "cli"
 token = "{APP_TOKEN}"
 "#,
-                data = root.join("server-data").display()
-            ),
-        )
-        .unwrap();
-        std::fs::write(
-            root.join("config/node.toml"),
-            format!(
-                r#"id = "mac-1"
+            data = root.join("server-data").display()
+        );
+        for id in ids {
+            let node_port = free_port();
+            let (config, data, project) = if *id == "mac-1" {
+                (
+                    "node.toml".to_owned(),
+                    "node-data".to_owned(),
+                    "neohar".to_owned(),
+                )
+            } else {
+                (
+                    format!("node-{id}.toml"),
+                    format!("node-data-{id}"),
+                    format!("neohar-{id}"),
+                )
+            };
+            let project = root.join(project);
+            std::fs::create_dir(&project).unwrap();
+            std::fs::create_dir(root.join(&data)).unwrap();
+            let init = std::process::Command::new("git")
+                .args(["init", "-q"])
+                .current_dir(&project)
+                .status()
+                .unwrap();
+            assert!(init.success());
+            // Each node has its own token to the server.
+            let server_token = format!("{SERVER_TOKEN}_{}", id.replace('-', "_"));
+            server.push_str(&format!(
+                r#"[[nodes]]
+id = "{id}"
+url = "http://127.0.0.1:{node_port}"
+token = "{server_token}"
+call_token = "{NODE_TOKEN}"
+"#
+            ));
+            std::fs::write(
+                root.join("config").join(config),
+                format!(
+                    r#"id = "{id}"
 description = "test node"
 listen = "127.0.0.1:{node_port}"
 token = "{NODE_TOKEN}"
 data_dir = "{data}"
+{node_extra}
 [server]
 url = "http://127.0.0.1:{server_port}"
-token = "{SERVER_TOKEN}"
+token = "{server_token}"
 [[projects]]
 id = "neohar"
 path = "{project}"
 [harnesses]
 claude = "{claude}"
 "#,
-                data = root.join("node-data").display(),
-                project = project.display(),
-                claude = claude.display()
-            ),
-        )
-        .unwrap();
+                    data = root.join(data).display(),
+                    project = project.display(),
+                    claude = claude.display()
+                ),
+            )
+            .unwrap();
+        }
+        std::fs::write(root.join("config/server.toml"), server).unwrap();
         std::fs::write(
             root.join("config/cli.toml"),
             format!("server = \"ws://127.0.0.1:{server_port}/app\"\ntoken = \"{APP_TOKEN}\"\n"),
         )
         .unwrap();
         Self { dir, server_port }
+    }
+
+    /// Starts the node `id`.
+    pub fn spawn_node(&self, id: &str) -> Child {
+        if id == "mac-1" {
+            return self.spawn("node");
+        }
+        let config = self.dir.path().join(format!("config/node-{id}.toml"));
+        self.nh(&["node", "--config", config.to_str().unwrap()])
+            .stdout(Stdio::null())
+            .stderr(Stdio::inherit())
+            .spawn()
+            .unwrap()
     }
 
     pub fn nh(&self, args: &[&str]) -> Command {
@@ -165,14 +204,30 @@ pub async fn read_until(
 impl Setup {
     /// Waits until `nh nodes` shows mac-1 online.
     pub async fn wait_online(&self) {
-        for _ in 0..100 {
+        self.wait_node("mac-1", true).await;
+    }
+
+    /// Waits until `nh nodes` shows the node `id` online (or offline).
+    pub async fn wait_node(&self, id: &str, online: bool) {
+        let want = if online { "online" } else { "offline" };
+        for _ in 0..150 {
             let output = self.nh(&["nodes"]).output().await.unwrap();
-            if String::from_utf8_lossy(&output.stdout).contains("online") {
+            let text = String::from_utf8_lossy(&output.stdout).into_owned();
+            if text
+                .lines()
+                .any(|line| line.split_whitespace().next() == Some(id) && line.contains(want))
+            {
                 return;
             }
             tokio::time::sleep(Duration::from_millis(200)).await;
         }
-        panic!("mac-1 never came online");
+        panic!("{id} never became {want}");
+    }
+
+    /// The output of an `nh` command, as text.
+    pub async fn run(&self, args: &[&str]) -> String {
+        let output = self.nh(args).output().await.unwrap();
+        String::from_utf8_lossy(&output.stdout).into_owned()
     }
 
     pub fn project(&self) -> PathBuf {

@@ -342,6 +342,53 @@ impl ServerStore {
         })
     }
 
+    /// Writes the replica of a task as the node has it now (a full resync with `ListTasks`).
+    /// `info` comes from the `neohar.task` metadata of the task.
+    pub fn resync_task(&mut self, node_id: &str, task: &Task, info: &TaskInfo) -> Result<()> {
+        let status_text = task
+            .status
+            .message
+            .as_ref()
+            .map(|message| message.text_content())
+            .filter(|text| !text.is_empty());
+        let mut stored = task.clone();
+        stored.metadata.remove(key::TASK);
+        self.conn.execute(
+            "INSERT INTO tasks (node_id, task_id, state, reason, title, prompt, project, harness,
+               status_text, created_at, updated_at, task)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
+             ON CONFLICT (node_id, task_id) DO UPDATE SET state = excluded.state,
+               reason = excluded.reason, title = excluded.title, prompt = excluded.prompt,
+               project = excluded.project, harness = excluded.harness,
+               status_text = excluded.status_text, updated_at = excluded.updated_at,
+               task = excluded.task",
+            params![
+                node_id,
+                task.id,
+                task.status.state.as_wire(),
+                reason_of(&task.status),
+                info.title,
+                info.prompt,
+                info.project,
+                info.harness,
+                status_text,
+                info.created_at,
+                task.status.timestamp.clone().unwrap_or_else(nh_a2a::now),
+                serde_json::to_string(&stored)?,
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// Sets the last `seq` of a node after a full resync.
+    pub fn set_last_seq(&self, node_id: &str, seq: u64) -> Result<()> {
+        self.conn.execute(
+            "UPDATE nodes SET last_seq = ?2 WHERE node_id = ?1",
+            params![node_id, seq as i64],
+        )?;
+        Ok(())
+    }
+
     /// A page of task rows, newest first. The cursor is the task id of the last row.
     pub fn task_rows(
         &self,

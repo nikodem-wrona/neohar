@@ -64,6 +64,10 @@ pub(crate) struct Inner {
     pub(crate) task_tokens: Mutex<HashMap<String, String>>,
     /// The time of the last progress event of each task.
     pub(crate) last_progress: Mutex<HashMap<String, std::time::Instant>>,
+    /// The harnesses at their usage limit, and until when.
+    pub(crate) limits: Mutex<HashMap<String, jiff::Timestamp>>,
+    /// The sleep assertion (`caffeinate` on macOS) while a task runs.
+    pub(crate) awake: Mutex<Option<tokio::process::Child>>,
 }
 
 impl Inner {
@@ -102,7 +106,64 @@ impl Inner {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
+
+    pub(crate) fn limits(&self) -> MutexGuard<'_, HashMap<String, jiff::Timestamp>> {
+        self.limits
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// The harness for `harness: any`: the first installed one in [`HARNESS_ORDER`] that is
+    /// not at its usage limit; else the first installed one.
+    pub(crate) fn any_harness(&self) -> Option<&'static str> {
+        let now = jiff::Timestamp::now();
+        let limits = self.limits();
+        let installed = || {
+            HARNESS_ORDER
+                .iter()
+                .copied()
+                .filter(|id| self.harnesses.contains_key(id))
+        };
+        installed()
+            .find(|id| limits.get(*id).is_none_or(|until| *until <= now))
+            .or_else(|| installed().next())
+    }
+
+    /// Keeps the device awake while a task runs (macOS: `caffeinate -i`). Elsewhere it does
+    /// nothing; Windows comes with slice 5.
+    pub(crate) fn update_awake(&self) {
+        if !cfg!(target_os = "macos") {
+            return;
+        }
+        let busy = !self.running().is_empty();
+        let mut awake = self
+            .awake
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        match (busy, awake.is_some()) {
+            (true, false) => {
+                let child = tokio::process::Command::new("caffeinate")
+                    .args(["-i", "-w", &std::process::id().to_string()])
+                    .stdin(std::process::Stdio::null())
+                    .kill_on_drop(true)
+                    .spawn();
+                match child {
+                    Ok(child) => *awake = Some(child),
+                    Err(error) => tracing::warn!(%error, "could not start caffeinate"),
+                }
+            }
+            (false, true) => {
+                if let Some(mut child) = awake.take() {
+                    let _ = child.start_kill();
+                }
+            }
+            _ => {}
+        }
+    }
 }
+
+/// The harnesses that the node knows, in the order of choice for `harness: any`.
+pub(crate) const HARNESS_ORDER: &[&str] = &["claude", "codex"];
 
 /// A running node.
 #[derive(Clone)]
@@ -124,22 +185,29 @@ impl Node {
     pub async fn open(config: NodeConfig, db: &Path) -> Result<Self, Error> {
         let store = NodeStore::open(db, &config.id)?;
         let mut harnesses = HashMap::new();
-        let claude: Arc<dyn Runner> = Arc::new(nh_runner::Claude::new(&config.harnesses.claude));
-        match claude.detect().await {
-            Some(version) => {
-                tracing::info!(%version, "found claude");
-                harnesses.insert(
-                    "claude",
-                    Harness {
-                        runner: claude,
-                        version,
-                    },
-                );
-            }
-            None => tracing::warn!(
-                program = %config.harnesses.claude.display(),
-                "claude is not installed: the node rejects claude tasks"
+        let runners: [(Arc<dyn Runner>, &Path); 2] = [
+            (
+                Arc::new(nh_runner::Claude::new(&config.harnesses.claude)),
+                &config.harnesses.claude,
             ),
+            (
+                Arc::new(nh_runner::Codex::new(&config.harnesses.codex)),
+                &config.harnesses.codex,
+            ),
+        ];
+        for (runner, program) in runners {
+            let id = runner.id();
+            match runner.detect().await {
+                Some(version) => {
+                    tracing::info!(harness = id, %version, "found a harness");
+                    harnesses.insert(id, Harness { runner, version });
+                }
+                None => tracing::info!(
+                    harness = id,
+                    program = %program.display(),
+                    "the harness is not installed: the node rejects its tasks"
+                ),
+            }
         }
         let node = Self {
             inner: Arc::new(Inner {
@@ -156,25 +224,11 @@ impl Node {
                 local_url: OnceLock::new(),
                 task_tokens: Mutex::new(HashMap::new()),
                 last_progress: Mutex::new(HashMap::new()),
+                limits: Mutex::new(HashMap::new()),
+                awake: Mutex::new(None),
             }),
         };
-        node.recover()?;
         Ok(node)
-    }
-
-    /// D09 rule 6, as far as slice 1 goes: a task that was `SUBMITTED` or `WORKING` when the
-    /// node stopped has no harness process now. It goes to `FAILED` with `node_restart`. The
-    /// resume with "continue" comes with slice 4.
-    fn recover(&self) -> Result<(), Error> {
-        let mut store = self.inner.store();
-        for task_id in store.tasks_in(&[TaskState::Submitted, TaskState::Working])? {
-            tracing::warn!(%task_id, "the task was running when the node stopped");
-            store.set_status(
-                &task_id,
-                failed_status(reason::NODE_RESTART, "The node stopped while the task ran."),
-            )?;
-        }
-        Ok(())
     }
 
     /// The A2A routes: `POST /a2a` and `GET /.well-known/agent-card.json`.
@@ -208,6 +262,7 @@ impl Node {
             }
         });
         tokio::spawn(push::run(self.inner.clone()));
+        run::recover(&self.inner)?;
         axum::serve(listener, self.router()).await?;
         Ok(())
     }

@@ -73,7 +73,7 @@ pub struct NewTask {
     /// A project id of the node (a [[projects]] entry of its node.toml).
     #[arg(long)]
     project: String,
-    /// The harness: claude (slice 1), or any.
+    /// The harness: claude, codex, or any (the node picks one that is not at its limit).
     #[arg(long, default_value = "claude")]
     harness: String,
     /// A permission profile; default: the default of the node.

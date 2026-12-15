@@ -361,6 +361,41 @@ impl NodeStore {
             .transpose()
     }
 
+    /// A page of tasks in the order of their ids, after the id `after`.
+    pub fn list_tasks(&self, after: Option<&str>, limit: u32) -> Result<Vec<StoredTask>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT task_id FROM tasks WHERE (?1 IS NULL OR task_id > ?1)
+             ORDER BY task_id LIMIT ?2",
+        )?;
+        let ids = stmt
+            .query_map(params![after, limit], |row| row.get::<_, String>(0))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        let mut tasks = Vec::new();
+        for id in ids {
+            if let Some(task) = self.task(&id)? {
+                tasks.push(task);
+            }
+        }
+        Ok(tasks)
+    }
+
+    /// The number of tasks.
+    pub fn task_count(&self) -> Result<u32> {
+        Ok(self
+            .conn
+            .query_row("SELECT COUNT(*) FROM tasks", [], |row| row.get(0))?)
+    }
+
+    /// Deletes the pushed events older than the newest `keep`. The `seq` of new events goes
+    /// on from the last one. Returns the number of deleted events.
+    pub fn trim(&self, keep: u64) -> Result<usize> {
+        Ok(self.conn.execute(
+            "DELETE FROM events WHERE pushed = 1
+               AND seq <= (SELECT MAX(seq) FROM events) - ?1",
+            [keep as i64],
+        )?)
+    }
+
     /// The ids of the tasks in one of `states`, oldest first.
     pub fn tasks_in(&self, states: &[TaskState]) -> Result<Vec<String>> {
         let mut stmt = self

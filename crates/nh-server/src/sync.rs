@@ -8,9 +8,11 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use nh_a2a::app::{Delivery, topic};
-use nh_a2a::ext::{GetEventsRequest, GetEventsResponse, LoggedEvent, code, key, method, seq_of};
+use nh_a2a::ext::{
+    GetEventsRequest, GetEventsResponse, LoggedEvent, TaskInfo, code, key, method, seq_of,
+};
 use nh_a2a::rpc;
-use nh_a2a::types::{AgentCard, StreamResponse, TaskState};
+use nh_a2a::types::{AgentCard, ListTasksRequest, ListTasksResponse, StreamResponse, TaskState};
 use nh_store::{Applied, OutboxRow};
 use serde_json::{Value, json};
 
@@ -179,8 +181,19 @@ async fn pull(inner: &Inner, node: &str) -> Result<(), String> {
         let page: GetEventsResponse = match result {
             Ok(value) => serde_json::from_value(value).map_err(|e| e.to_string())?,
             Err(error) if error.code == code::CURSOR_TOO_OLD => {
-                // The full resync with ListTasks comes with slice 4.
-                return Err(format!("the node log no longer has seq {}", after + 1));
+                let last_seq = error
+                    .data
+                    .as_ref()
+                    .and_then(|data| data.get("lastSeq"))
+                    .and_then(Value::as_u64)
+                    .ok_or("the node gave no lastSeq with cursor_too_old")?;
+                tracing::warn!(%node, after, last_seq, "the node log no longer has the next event: full resync");
+                resync(inner, node).await?;
+                inner
+                    .store()
+                    .set_last_seq(node, last_seq)
+                    .map_err(|e| e.to_string())?;
+                continue;
             }
             Err(error) => return Err(error.to_string()),
         };
@@ -202,6 +215,51 @@ async fn pull(inner: &Inner, node: &str) -> Result<(), String> {
             return Ok(());
         }
     }
+}
+
+/// The full resync of a node with `ListTasks` (protocol section 8): the replica of each task
+/// becomes the task as the node has it.
+async fn resync(inner: &Inner, node: &str) -> Result<(), String> {
+    let mut token = String::new();
+    let mut count = 0;
+    loop {
+        let params = serde_json::to_value(ListTasksRequest {
+            page_size: Some(PAGE.min(500)),
+            page_token: (!token.is_empty()).then(|| token.clone()),
+        })
+        .map_err(|e| e.to_string())?;
+        let page: ListTasksResponse =
+            match call_node(inner, node, method::LIST_TASKS, params).await? {
+                Ok(value) => serde_json::from_value(value).map_err(|e| e.to_string())?,
+                Err(error) => return Err(error.to_string()),
+            };
+        for task in &page.tasks {
+            let Some(info) = task
+                .metadata
+                .get(key::TASK)
+                .and_then(|info| serde_json::from_value::<TaskInfo>(info.clone()).ok())
+            else {
+                continue;
+            };
+            inner
+                .store()
+                .resync_task(node, task, &info)
+                .map_err(|e| e.to_string())?;
+            inner.changed(
+                &topic::task(node, &task.id),
+                &format!("{node}/{}", task.id),
+                0,
+            );
+            count += 1;
+        }
+        if page.next_page_token.is_empty() {
+            break;
+        }
+        token = page.next_page_token;
+    }
+    inner.changed(topic::TASKS, node, 0);
+    tracing::info!(%node, tasks = count, "full resync done");
+    Ok(())
 }
 
 /// Reads the card of every online node every 30 s (protocol section 8, "Liveness"), and of

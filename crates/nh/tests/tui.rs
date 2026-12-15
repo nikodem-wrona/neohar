@@ -47,7 +47,7 @@ def read_until(needle, seconds):
     return False
 assert read_until("mac-1", 20), text()
 time.sleep(0.5)
-for keys in [b"n", b"neohar", b"\t", b"\t", b"Write HELLO", b"\r"]:
+for keys in [b"n", b"neohar", b"\t", b"\t", b"\t", b"Write HELLO", b"\r"]:
     os.write(fd, keys)
     time.sleep(0.2)
 ok = read_until("Wrote HELLO.", 30)

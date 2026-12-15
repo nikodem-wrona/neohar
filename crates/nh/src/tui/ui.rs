@@ -302,7 +302,7 @@ fn draw_modal(frame: &mut Frame, app: &App, modal: &Modal) {
                 "A task:  a answers the question (a number picks an option)",
                 "         c cancels, r retries a FAILED task",
                 "         ↑↓ PgUp PgDn scroll, Esc back",
-                "New:     Tab moves, ←→ change node and profile",
+                "New:     Tab moves, ←→ change node, profile, harness",
                 "         Enter sends",
                 "",
                 "A bell rings when a task asks or ends.",
@@ -368,7 +368,11 @@ fn draw_modal(frame: &mut Frame, app: &App, modal: &Modal) {
                     form.field == Field::Project,
                 ),
                 field("Profile", profile, form.field == Field::Profile),
-                field("Harness", HARNESSES[0].to_owned(), false),
+                field(
+                    "Harness",
+                    format!("◀ {} ▶", HARNESSES[form.harness]),
+                    form.field == Field::Harness,
+                ),
                 Line::raw(""),
                 field("Prompt", form.prompt.clone(), form.field == Field::Prompt),
             ];

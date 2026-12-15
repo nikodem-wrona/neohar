@@ -13,7 +13,8 @@ use nh_a2a::ext::{
 use nh_a2a::rpc::{self, Error as RpcError};
 use nh_a2a::types::Message;
 use nh_a2a::types::{
-    CancelTaskRequest, GetTaskRequest, SendMessageRequest, SendMessageResponse, Task,
+    CancelTaskRequest, GetTaskRequest, ListTasksRequest, ListTasksResponse, SendMessageRequest,
+    SendMessageResponse, Task,
 };
 use nh_store::{AnswerResult, NewTask};
 use serde::de::DeserializeOwned;
@@ -57,6 +58,7 @@ async fn dispatch(inner: &Arc<Inner>, name: &str, params: Value) -> Result<Value
         method::GET_TASK => get_task(inner, parse(params)?),
         method::CANCEL_TASK => cancel_task(inner, parse(params)?).await,
         method::GET_EVENTS => get_events(inner, parse(params)?),
+        method::LIST_TASKS => list_tasks(inner, parse(params)?),
         _ => Err(RpcError::new(
             code::METHOD_NOT_FOUND,
             format!("no method {name}"),
@@ -126,7 +128,7 @@ async fn send_message(inner: &Arc<Inner>, request: SendMessageRequest) -> Result
         .map(str::to_owned)
         .unwrap_or_else(|| title_from(&prompt));
     let harness_id = match harness.as_str() {
-        "any" => inner.harnesses.keys().next().copied().unwrap_or("claude"),
+        "any" => inner.any_harness().unwrap_or("claude"),
         other => inner
             .harnesses
             .keys()
@@ -416,16 +418,51 @@ fn get_events(inner: &Arc<Inner>, request: GetEventsRequest) -> Result<Value, Rp
     if let Some(first) = first
         && first > request.after_seq + 1
     {
-        return Err(RpcError::new(
-            code::CURSOR_TOO_OLD,
-            format!("the log starts at {first}"),
-        ));
+        let last = store.last_seq().map_err(internal)?;
+        let mut error = RpcError::new(code::CURSOR_TOO_OLD, format!("the log starts at {first}"));
+        error.data = Some(serde_json::json!({"firstSeq": first, "lastSeq": last}));
+        return Err(error);
     }
     let events = store
         .events_after(request.after_seq, request.page_size.clamp(1, 1000))
         .map_err(internal)?;
     let last_seq = store.last_seq().map_err(internal)?;
     serde_json::to_value(GetEventsResponse { events, last_seq }).map_err(internal)
+}
+
+/// `ListTasks`: every task in pages, in the order of their ids, each with its
+/// `neohar.task` metadata (protocol section 8, the full resync).
+fn list_tasks(inner: &Arc<Inner>, request: ListTasksRequest) -> Result<Value, RpcError> {
+    let size = request.page_size.unwrap_or(100).clamp(1, 500);
+    let store = inner.store();
+    let after = request.page_token.filter(|token| !token.is_empty());
+    let page = store
+        .list_tasks(after.as_deref(), size + 1)
+        .map_err(internal)?;
+    let more = page.len() > size as usize;
+    let tasks: Vec<Task> = page
+        .into_iter()
+        .take(size as usize)
+        .map(|stored| {
+            let mut task = stored.task;
+            if let Ok(info) = serde_json::to_value(&stored.info) {
+                task.metadata.insert(key::TASK.into(), info);
+            }
+            task
+        })
+        .collect();
+    let next_page_token = if more {
+        tasks.last().map(|task| task.id.clone()).unwrap_or_default()
+    } else {
+        String::new()
+    };
+    serde_json::to_value(ListTasksResponse {
+        page_size: size,
+        total_size: store.task_count().map_err(internal)?,
+        tasks,
+        next_page_token,
+    })
+    .map_err(internal)
 }
 
 /// The first line of the prompt, at most 60 characters.

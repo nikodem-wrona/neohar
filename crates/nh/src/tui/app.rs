@@ -28,7 +28,7 @@ pub const PROFILES: [Option<&str>; 4] = [
 ];
 
 /// The harnesses of a new task.
-pub const HARNESSES: [&str; 1] = ["claude"];
+pub const HARNESSES: [&str; 3] = ["claude", "codex", "any"];
 
 /// A call that the event loop makes for a key.
 #[derive(Clone, Debug, PartialEq)]
@@ -54,6 +54,7 @@ pub enum Field {
     Node,
     Project,
     Profile,
+    Harness,
     Prompt,
 }
 
@@ -62,7 +63,8 @@ impl Field {
         match self {
             Self::Node => Self::Project,
             Self::Project => Self::Profile,
-            Self::Profile => Self::Prompt,
+            Self::Profile => Self::Harness,
+            Self::Harness => Self::Prompt,
             Self::Prompt => Self::Node,
         }
     }
@@ -72,7 +74,8 @@ impl Field {
             Self::Node => Self::Prompt,
             Self::Project => Self::Node,
             Self::Profile => Self::Project,
-            Self::Prompt => Self::Profile,
+            Self::Harness => Self::Profile,
+            Self::Prompt => Self::Harness,
         }
     }
 }
@@ -82,6 +85,7 @@ pub struct NewForm {
     pub node: usize,
     pub project: String,
     pub profile: usize,
+    pub harness: usize,
     pub prompt: String,
     pub field: Field,
 }
@@ -307,6 +311,7 @@ impl App {
             node,
             project: String::new(),
             profile: 0,
+            harness: 0,
             prompt: String::new(),
             field: Field::Project,
         }));
@@ -425,6 +430,12 @@ impl App {
             (KeyCode::Right | KeyCode::Char(' '), Field::Profile) => {
                 form.profile = (form.profile + 1) % PROFILES.len();
             }
+            (KeyCode::Left, Field::Harness) => {
+                form.harness = (form.harness + HARNESSES.len() - 1) % HARNESSES.len();
+            }
+            (KeyCode::Right | KeyCode::Char(' '), Field::Harness) => {
+                form.harness = (form.harness + 1) % HARNESSES.len();
+            }
             (KeyCode::Enter, _) => {
                 if form.prompt.trim().is_empty() {
                     form.field = Field::Prompt;
@@ -435,7 +446,7 @@ impl App {
                         node: node.node.clone(),
                         prompt: form.prompt.trim().to_owned(),
                         project: (!project.is_empty()).then(|| project.to_owned()),
-                        harness: HARNESSES[0].to_owned(),
+                        harness: HARNESSES[form.harness].to_owned(),
                         profile: PROFILES[form.profile].map(str::to_owned),
                         title: None,
                         request_id: Some(nh_a2a::new_id()),
@@ -595,6 +606,8 @@ pub mod tests {
         app.on_key(key(KeyCode::Tab));
         app.on_key(key(KeyCode::Right));
         app.on_key(key(KeyCode::Right));
+        app.on_key(key(KeyCode::Tab));
+        app.on_key(key(KeyCode::Left));
         // No prompt yet: Enter goes to the prompt.
         assert_eq!(app.on_key(key(KeyCode::Enter)), None);
         typed(&mut app, "Add a README");
@@ -605,7 +618,7 @@ pub mod tests {
         assert_eq!(create.project.as_deref(), Some("neohar"));
         assert_eq!(create.profile.as_deref(), Some("read-only"));
         assert_eq!(create.prompt, "Add a README");
-        assert_eq!(create.harness, "claude");
+        assert_eq!(create.harness, "any");
         assert!(app.modal.is_none());
     }
 

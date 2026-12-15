@@ -114,6 +114,12 @@ allowed = ["read-only", "edit-in-folder", "full"]
 
 [delegation]
 max_depth = 2
+
+[harnesses]                           # where the CLIs are; default: the name on the PATH
+claude = "claude"
+codex = "codex"
+
+log_keep = 100000                     # pushed events that the log keeps (top level, before [server])
 ```
 
 ## 4. Tasks
@@ -230,6 +236,8 @@ While a turn of the task still runs (the agent asked and has not ended its turn 
 
 Result: `{"events": [{"seq", "taskId", "event": <StreamResponse>}], "lastSeq": 1234}`. The server calls it when a pushed `seq` is not `last + 1`, when a node comes back online, and at its own start. If the node's log no longer has `afterSeq + 1`, it returns `neohar.cursor_too_old` and the server runs a full resync with `ListTasks`.
 
+The node deletes pushed events beyond the newest `log_keep` (default 100000). The `cursor_too_old` error has `data: {firstSeq, lastSeq}`. The full resync reads `ListTasks` `{pageSize, pageToken}` -> `{tasks, nextPageToken, pageSize, totalSize}` in pages (`nextPageToken` is empty on the last page); each task has its `neohar.task` facts in `metadata`. The server writes each task into its replica as the node gives it, sets the cursor of the node to `lastSeq`, and pulls on from there.
+
 **Outbox.** The server keeps every `SendMessage` it could not deliver. It retries after 5 s, doubling up to 5 min, without limit, and at once when the node pushes anything. The `messageId` stays the same on every retry.
 
 **Liveness.** The server calls `GET /.well-known/agent-card.json` on each online node every 30 s, and on each offline node every 5 s, so a node that starts or wakes is seen soon. Three failures in a row mark the node offline.
@@ -265,8 +273,9 @@ The parent's node acts on the first of the two and ignores the other (same `chil
 | question | the `ask_question` tool call | the `ask_question` tool call | `ask_question`, or `structured_output.status == "question"` |
 | done | `result` message, success | `turn.completed` | `result` with `status: SUCCESS` (and `structured_output.status == "done"` in the fallback) |
 | failed | `result` with an error, or exit code not 0 | `turn.failed`, `error` | `status` `ERROR`, `INVALID`, or exit code not 0 |
-| usage limit | an error of type `rate_limit` | the rate-limit error of `turn.failed` (check the text in slice work) | the quota error (check in slice work) |
-| resume | `--resume <id>` | `codex exec resume <id>` | `--conversation <id>` |
+| usage limit | a `rate_limit_event` with `status: "rejected"` (its `resetsAt` gives `neohar.until`), or an error result that says "limit" (the old `...|<unix time>` form too) | a `turn.failed` or `error` that says "usage limit", "rate limit" or "quota"; no time, so the node waits 30 min | the quota error (check in slice work) |
+| resume | `--resume <id>` | `codex exec [options] resume <id> -` (the prompt on stdin) | `--conversation <id>` |
+| rules and tools | `--append-system-prompt`, `--mcp-config`, `--allowedTools` | the rules before the first prompt (no system prompt flag); `-c mcp_servers.neohar.{command,args,env,enabled_tools}=...`; `-c approval_policy="never"` | (slice 8) |
 | profile to flags | `read-only`: `--permission-mode dontAsk` with read tools only; `edit-in-folder`: `acceptEdits`; `full`: `auto` | `read-only`: default sandbox; `edit-in-folder`: `--sandbox workspace-write`; `full`: `--sandbox danger-full-access` | `read-only`: `--sandbox`; `edit-in-folder`: default `auto` mode; `full`: `--dangerously-skip-permissions` |
 
 Every run gets the rule text: "When you need a person, call ask_question and then end your turn. When you delegate, end your turn after delegate_task." The changed files of the result come from `git status` in the project after the run, not from the harness.

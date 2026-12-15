@@ -41,7 +41,7 @@ Changed files:
 
 ## Set up
 
-You need [Tailscale](https://tailscale.com) on each device, and Claude Code signed in on each node.
+You need [Tailscale](https://tailscale.com) on each device, and Claude Code or Codex (or both) signed in on each node. The node finds `claude` and `codex` on the `PATH`; `[harnesses]` in `node.toml` can give other paths. Do not set `ANTHROPIC_API_KEY` or `CODEX_API_KEY`: the harnesses use the subscriptions.
 
 1. Build `nh` on each device: `mise install && mise run build:nh`. The binary is `target/release/nh`.
 2. Make one token for each link: `nh token new`.
@@ -88,8 +88,16 @@ You need [Tailscale](https://tailscale.com) on each device, and Claude Code sign
    ```
 
 6. Start `nh server` on the Pi and `nh node` on the Mac. `nh nodes` shows `mac-1 online`.
+7. For a second Mac, add a `[[nodes]]` entry with its own tokens to `server.toml` and write its `node.toml` the same way.
 
 The data is in `~/.local/share/neohar` on Linux and `~/Library/Application Support/neohar` on macOS. `NEOHAR_CONFIG_DIR` and `NEOHAR_DATA_DIR` change the folders.
+
+## When something stops
+
+- **A harness at its usage limit.** The task stays `WORKING` with the reason `usage_limit` and the time of the end of the limit. The node resumes the session at that time. A task with `--harness any` goes to a harness that is not at its limit.
+- **A node that restarts.** A task that was `WORKING` resumes its harness session with a "continue" prompt. A task with no session goes to `FAILED` (`node_restart`); `nh task retry` runs it again. A question stays open.
+- **A Mac that sleeps.** A task for it waits in the outbox of the server and runs once when the Mac is back. While a task runs, the node keeps the Mac awake (`caffeinate -i`), but a closed lid on battery still sleeps.
+- **A lost server.** Delete its data and start it again: it reads every task back from the nodes.
 
 ## Commands
 
@@ -98,7 +106,7 @@ The data is in `~/.local/share/neohar` on Linux and `~/Library/Application Suppo
 | `nh server` | Runs the server. |
 | `nh node` | Runs the node of this device. |
 | `nh nodes` | Lists the nodes: online or offline, busy, harnesses. |
-| `nh task new --node <n> --project <p> <prompt>` | Sends a task and follows it to the end. `--detach` prints the reference and stops. `--profile` sets `read-only`, `edit-in-folder` or `full` (the node must allow it in `[profiles]`). |
+| `nh task new --node <n> --project <p> <prompt>` | Sends a task and follows it to the end. `--detach` prints the reference and stops. `--profile` sets `read-only`, `edit-in-folder` or `full` (the node must allow it in `[profiles]`). `--harness` sets `claude` (the default), `codex` or `any`. |
 | `nh task ls [--node <n>] [--state <s>]` | Lists the tasks, newest first. |
 | `nh task show <node>/<taskId> [--follow]` | Shows a task. `--follow` prints each change until the task ends. |
 | `nh task cancel <node>/<taskId>` | Cancels a task. The node kills the harness. |
@@ -109,7 +117,7 @@ The data is in `~/.local/share/neohar` on Linux and `~/Library/Application Suppo
 
 ## What comes next
 
-Codex and recovery tests with two Macs (slice 4), Windows and the Pi as nodes (slice 5), node cards (slice 6), and agents that delegate to each other (slice 7). See [the slices](rebuild/stages/04_slices/output/slices.md).
+Windows and the Pi as nodes (slice 5), node cards (slice 6), and agents that delegate to each other (slice 7). See [the slices](rebuild/stages/04_slices/output/slices.md).
 
 ## Contributing
 

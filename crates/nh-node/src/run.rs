@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use nh_a2a::ext::{profile, reason};
+use nh_a2a::ext::{key, profile, reason};
 use nh_a2a::types::{Artifact, Message, Metadata, Part, Role, TaskState, TaskStatus};
 use nh_runner::{McpServer, Outcome, RunEvent, RunRequest, Snapshot};
 use serde_json::json;
@@ -38,6 +38,7 @@ pub(crate) fn start(inner: Arc<Inner>, task_id: String, turn: Turn) -> bool {
         }
         running.insert(task_id.clone(), cancel_tx);
     }
+    inner.update_awake();
     tokio::spawn(async move {
         if let Err(error) = run(&inner, &task_id, turn, cancel).await {
             tracing::error!(%task_id, %error, "the run of the task failed");
@@ -48,8 +49,122 @@ pub(crate) fn start(inner: Arc<Inner>, task_id: String, turn: Turn) -> bool {
         }
         inner.tokens().remove(&task_id);
         inner.running().remove(&task_id);
+        inner.update_awake();
     });
     true
+}
+
+/// The prompt of a task that resumes after its node restarted (D09 rule 6).
+pub(crate) const AFTER_RESTART: &str =
+    "The node of this task restarted while you worked. Continue the task where you stopped.";
+
+/// The prompt of a task that resumes after a usage limit.
+pub(crate) const AFTER_LIMIT: &str = "continue";
+
+/// The wait after a usage limit when the harness did not say until when.
+const LIMIT_WAIT: jiff::SignedDuration = jiff::SignedDuration::from_mins(30);
+
+/// The longest wait after a usage limit: then the node tries again.
+const LIMIT_WAIT_MAX: jiff::SignedDuration = jiff::SignedDuration::from_hours(24);
+
+/// D09 rule 6, on start: a `SUBMITTED` task starts; a `WORKING` task resumes its session with
+/// a "continue" prompt, or goes to `FAILED` / `node_restart` when it has no session; a task at
+/// a usage limit waits for its time. `INPUT_REQUIRED` stays.
+pub(crate) fn recover(inner: &Arc<Inner>) -> Result<(), nh_store::Error> {
+    let ids = inner
+        .store()
+        .tasks_in(&[TaskState::Submitted, TaskState::Working])?;
+    for task_id in ids {
+        let Some(stored) = inner.store().task(&task_id)? else {
+            continue;
+        };
+        if let Some(until) = limit_until(&stored.task.status) {
+            tracing::info!(%task_id, %until, "the task waits for the end of a usage limit");
+            schedule(inner.clone(), task_id, until);
+            continue;
+        }
+        if stored.task.status.state == TaskState::Submitted {
+            tracing::info!(%task_id, "the task starts after the restart of the node");
+            start(
+                inner.clone(),
+                task_id,
+                Turn {
+                    prompt: stored.info.prompt,
+                    resume: false,
+                },
+            );
+        } else if stored.session_id.is_some() {
+            tracing::info!(%task_id, "the task resumes after the restart of the node");
+            start(
+                inner.clone(),
+                task_id,
+                Turn {
+                    prompt: AFTER_RESTART.into(),
+                    resume: true,
+                },
+            );
+        } else {
+            tracing::warn!(%task_id, "the task ran with no session when the node stopped");
+            inner.store().set_status(
+                &task_id,
+                failed_status(reason::NODE_RESTART, "The node stopped while the task ran."),
+            )?;
+            inner.push_wake.notify_one();
+        }
+    }
+    Ok(())
+}
+
+/// The end of the usage limit of a status in `WORKING` / `usage_limit`.
+fn limit_until(status: &TaskStatus) -> Option<jiff::Timestamp> {
+    let message = status.message.as_ref()?;
+    if status.state != TaskState::Working
+        || message.meta_str(key::REASON) != Some(reason::USAGE_LIMIT)
+    {
+        return None;
+    }
+    Some(
+        message
+            .meta_str(key::UNTIL)
+            .and_then(|until| until.parse().ok())
+            .unwrap_or_else(jiff::Timestamp::now),
+    )
+}
+
+/// Resumes a task at `until`, if it still waits for the end of a usage limit then.
+fn schedule(inner: Arc<Inner>, task_id: String, until: jiff::Timestamp) {
+    tokio::spawn(async move {
+        let wait = until.duration_since(jiff::Timestamp::now());
+        if let Ok(wait) = Duration::try_from(wait) {
+            tokio::time::sleep(wait).await;
+        }
+        // The turn that hit the limit can still be ending.
+        for _ in 0..60 {
+            let stored = match inner.store().task(&task_id) {
+                Ok(Some(stored)) => stored,
+                _ => return,
+            };
+            if limit_until(&stored.task.status).is_none() {
+                return; // canceled, or resumed in another way
+            }
+            let turn = if stored.session_id.is_some() {
+                Turn {
+                    prompt: AFTER_LIMIT.into(),
+                    resume: true,
+                }
+            } else {
+                Turn {
+                    prompt: stored.info.prompt,
+                    resume: false,
+                }
+            };
+            if start(inner.clone(), task_id.clone(), turn) {
+                tracing::info!(%task_id, "the task resumes after the usage limit");
+                return;
+            }
+            tokio::time::sleep(Duration::from_secs(1)).await;
+        }
+    });
 }
 
 pub(crate) fn redact(text: &str) -> String {
@@ -232,6 +347,41 @@ async fn run(
                 task_id,
                 failed_status(reason::HARNESS_ERROR, &redact(&message)),
             )?;
+        }
+        Outcome::UsageLimit {
+            until,
+            message,
+            session_id,
+        } => {
+            if let Some(session) = &session_id {
+                inner.store().set_session(task_id, session)?;
+            }
+            let now = jiff::Timestamp::now();
+            let until = until
+                .and_then(|until| until.parse::<jiff::Timestamp>().ok())
+                .filter(|until| *until > now)
+                .unwrap_or_else(|| now.saturating_add(LIMIT_WAIT).unwrap_or(now))
+                .min(now.saturating_add(LIMIT_WAIT_MAX).unwrap_or(now));
+            let id = harness.runner.id();
+            tracing::warn!(%task_id, harness = id, %until, %message, "usage limit");
+            inner.limits().insert(id.to_owned(), until);
+            let mut limit = status(
+                TaskState::Working,
+                Some(&format!(
+                    "The {id} subscription is at its limit. The node resumes the task at {until}."
+                )),
+            );
+            if let Some(message) = &mut limit.message {
+                message
+                    .metadata
+                    .insert(key::REASON.into(), reason::USAGE_LIMIT.into());
+                message
+                    .metadata
+                    .insert(key::UNTIL.into(), until.to_string().into());
+            }
+            if while_working(inner, task_id, limit)? {
+                schedule(inner.clone(), task_id.to_owned(), until);
+            }
         }
         Outcome::Canceled => {
             tracing::info!(%task_id, "task canceled");

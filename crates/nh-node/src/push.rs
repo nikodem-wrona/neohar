@@ -47,6 +47,7 @@ async fn push_some(inner: &Inner, url: &str) -> Result<bool, String> {
     if events.is_empty() {
         return Ok(false);
     }
+    let mut pushed = false;
     for event in events {
         let response = inner
             .http
@@ -63,6 +64,16 @@ async fn push_some(inner: &Inner, url: &str) -> Result<bool, String> {
             .store()
             .mark_pushed(event.seq)
             .map_err(|e| e.to_string())?;
+        pushed = true;
+    }
+    if pushed {
+        let deleted = inner
+            .store()
+            .trim(inner.config.log_keep)
+            .map_err(|e| e.to_string())?;
+        if deleted > 0 {
+            tracing::debug!(deleted, "trimmed the event log");
+        }
     }
     Ok(true)
 }

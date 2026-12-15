@@ -1,11 +1,9 @@
 //! The `claude` adapter: `claude -p --output-format stream-json` (protocol section 10).
 
 use std::path::PathBuf;
-use std::process::Stdio;
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
-use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::sync::{mpsc, watch};
 
 use crate::{BoxFuture, Done, Outcome, RULES, RunEvent, RunRequest, Runner, clip, process};
@@ -91,88 +89,30 @@ impl Claude {
         &self,
         request: RunRequest,
         events: mpsc::UnboundedSender<RunEvent>,
-        mut cancel: watch::Receiver<bool>,
+        cancel: watch::Receiver<bool>,
     ) -> Outcome {
-        let mut command = tokio::process::Command::new(&self.program);
-        command
-            .args(self.args(&request))
-            .current_dir(&request.folder)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
-        process::own_group(&mut command);
-        let mut child = match command.spawn() {
-            Ok(child) => child,
-            Err(error) => {
-                return Outcome::Failed {
-                    message: format!("could not start {}: {error}", self.program.display()),
-                    session_id: None,
-                };
-            }
-        };
-        // The prompt goes through stdin, so a prompt that starts with `-` is not a flag.
-        if let Some(mut stdin) = child.stdin.take() {
-            let prompt = request.prompt.clone();
-            tokio::spawn(async move {
-                let _ = stdin.write_all(prompt.as_bytes()).await;
-                let _ = stdin.shutdown().await;
-            });
-        }
-        let stderr = child.stderr.take().map(|mut stderr| {
-            tokio::spawn(async move {
-                let mut text = String::new();
-                let _ = stderr.read_to_string(&mut text).await;
-                text
-            })
-        });
-        let Some(stdout) = child.stdout.take() else {
-            process::kill_tree(&mut child).await;
-            return Outcome::Failed {
-                message: "no stdout".into(),
-                session_id: None,
-            };
-        };
-        let mut lines = BufReader::new(stdout).lines();
         let mut parser = Parser::default();
-        loop {
-            tokio::select! {
-                () = cancelled(&mut cancel) => {
-                    process::kill_tree(&mut child).await;
-                    return Outcome::Canceled;
+        let ended = process::run_lines(
+            &self.program,
+            &self.args(&request),
+            &request.folder,
+            &request.prompt,
+            cancel,
+            |line| {
+                for event in parser.line(line, Instant::now()) {
+                    let _ = events.send(event);
                 }
-                line = lines.next_line() => match line {
-                    Ok(Some(line)) => {
-                        for event in parser.line(&line, Instant::now()) {
-                            let _ = events.send(event);
-                        }
-                    }
-                    Ok(None) | Err(_) => break,
-                },
-            }
-        }
-        let status = tokio::select! {
-            status = child.wait() => status.ok(),
-            () = cancelled(&mut cancel) => {
-                process::kill_tree(&mut child).await;
-                return Outcome::Canceled;
-            }
-        };
-        let stderr = match stderr {
-            Some(handle) => handle.await.unwrap_or_default(),
-            None => String::new(),
-        };
-        parser.finish(
-            status.is_some_and(|status| status.success()),
-            &stderr,
-            status,
+            },
         )
-    }
-}
-
-/// Ends when `cancel` becomes `true`. A dropped sender can cancel nothing: then it never ends.
-async fn cancelled(cancel: &mut watch::Receiver<bool>) {
-    if cancel.wait_for(|cancelled| *cancelled).await.is_err() {
-        std::future::pending::<()>().await;
+        .await;
+        match ended {
+            Err(message) => Outcome::Failed {
+                message,
+                session_id: None,
+            },
+            Ok(None) => Outcome::Canceled,
+            Ok(Some(ended)) => parser.finish(ended.exit_ok, &ended.stderr, ended.status),
+        }
     }
 }
 
@@ -182,23 +122,7 @@ impl Runner for Claude {
     }
 
     fn detect(&self) -> BoxFuture<'_, Option<String>> {
-        Box::pin(async move {
-            let output = tokio::time::timeout(
-                Duration::from_secs(10),
-                tokio::process::Command::new(&self.program)
-                    .arg("--version")
-                    .stdin(Stdio::null())
-                    .output(),
-            )
-            .await
-            .ok()?
-            .ok()?;
-            if !output.status.success() {
-                return None;
-            }
-            let text = String::from_utf8_lossy(&output.stdout);
-            Some(text.split_whitespace().next().unwrap_or("").to_owned())
-        })
+        Box::pin(process::version(&self.program))
     }
 
     fn run(
@@ -220,6 +144,8 @@ struct Parser {
     result: Option<Value>,
     /// The last text of the assistant, for a run that ends with no `result`.
     last_text: Option<String>,
+    /// The reset time (Unix seconds) of a `rate_limit_event` that refused the run.
+    limit_until: Option<i64>,
 }
 
 impl Parser {
@@ -267,6 +193,17 @@ impl Parser {
                 }
             }
             Some("result") => self.result = Some(value),
+            Some("rate_limit_event") => {
+                let info = value.get("rate_limit_info");
+                let status = info
+                    .and_then(|info| info.get("status"))
+                    .and_then(Value::as_str);
+                if status == Some("rejected") {
+                    self.limit_until = info
+                        .and_then(|info| info.get("resetsAt"))
+                        .and_then(Value::as_i64);
+                }
+            }
             _ => {}
         }
         out
@@ -323,6 +260,18 @@ impl Parser {
                 .filter(|part| !part.is_empty())
                 .collect::<Vec<_>>()
                 .join(": ");
+            if self.limit_until.is_some() || crate::is_usage_limit(&message) {
+                // The old form ends with `|<unix time>`.
+                let until = self.limit_until.or_else(|| {
+                    text.rsplit_once('|')
+                        .and_then(|(_, time)| time.trim().parse::<i64>().ok())
+                });
+                return Outcome::UsageLimit {
+                    until: until.and_then(crate::unix_time),
+                    message: clip(&message, 2000),
+                    session_id: self.session_id,
+                };
+            }
             return Outcome::Failed {
                 message: clip(&message, 2000),
                 session_id: self.session_id,
@@ -426,6 +375,38 @@ mod tests {
             panic!("not failed");
         };
         assert_eq!(message, "Authentication error");
+    }
+
+    #[test]
+    fn reads_a_usage_limit() {
+        let mut parser = Parser::default();
+        let start = Instant::now();
+        parser.line(
+            r#"{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","resetsAt":1781520000},"session_id":"s4"}"#,
+            start,
+        );
+        parser.line(
+            r#"{"type":"result","subtype":"success","is_error":true,"result":"You've hit your limit","session_id":"s4"}"#,
+            start,
+        );
+        let Outcome::UsageLimit {
+            until, session_id, ..
+        } = parser.finish(true, "", None)
+        else {
+            panic!("not a limit");
+        };
+        assert_eq!(until.as_deref(), Some("2026-06-15T10:40:00Z"));
+        assert_eq!(session_id.as_deref(), Some("s4"));
+
+        let mut parser = Parser::default();
+        parser.line(
+            r#"{"type":"result","subtype":"success","is_error":true,"result":"Claude AI usage limit reached|1781520000"}"#,
+            start,
+        );
+        assert!(matches!(
+            parser.finish(true, "", None),
+            Outcome::UsageLimit { until: Some(_), .. }
+        ));
     }
 
     #[test]

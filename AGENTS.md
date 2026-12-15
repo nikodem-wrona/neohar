@@ -4,7 +4,7 @@ This file gives guidance to coding agents that work in this repository. [CONTRIB
 
 ## What this repository is
 
-neohar (always lowercase) is a personal agent swarm. A node on each device is an A2A agent that runs coding harnesses (Claude Code now; Codex and Gemini later) as child processes. A server on a Raspberry Pi keeps the registry of nodes, a replica of every task and an outbox for nodes that sleep. People control the swarm with the `nh` CLI and `nh tui` now, and with native apps later. All devices talk over a Tailscale tailnet.
+neohar (always lowercase) is a personal agent swarm. A node on each device is an A2A agent that runs coding harnesses (Claude Code and Codex now; Gemini later) as child processes. A server on a Raspberry Pi keeps the registry of nodes, a replica of every task and an outbox for nodes that sleep. People control the swarm with the `nh` CLI and `nh tui` now, and with native apps later. All devices talk over a Tailscale tailnet.
 
 The design is in `rebuild/`, an ICM workspace. Start at [rebuild/AGENTS.md](rebuild/AGENTS.md). The approved architecture is `rebuild/stages/02_architecture/output/architecture.md`, the wire is `rebuild/stages/03_protocol/output/protocol.md`, and the build plan is `rebuild/stages/04_slices/output/slices.md`. Each slice is built as a run of the stage `rebuild/stages/05_build/`, which writes `output/slice-NN/build.md`.
 
@@ -13,7 +13,7 @@ The layout:
 - `crates/`: the Cargo workspace.
   - `nh-a2a`: the A2A v1.0 types, the `neohar` extensions, the JSON-RPC envelopes and the app API types. The only home of wire types. No async code.
   - `nh-store`: the SQLite stores of the node and of the server. A state change and its event go in one transaction.
-  - `nh-runner`: the `Runner` trait and the harness adapters (`claude`).
+  - `nh-runner`: the `Runner` trait and the harness adapters (`claude`, `codex`).
   - `nh-node`: the A2A server of a device, the run of a task, the push of every event to the server.
   - `nh-server`: the registry, the replica, the catch-up, liveness, the outbox and the app API (WebSocket).
   - `nh-client`: the client of the app API, for the CLI and `nh tui`.
@@ -40,6 +40,7 @@ mise run build:nh   # the release nh binary
 - `crates/nh/tests/demo.rs` is the demo of slice 1 on one machine: a server, a node with a fake `claude` and the CLI, each a real `nh` process. It kills the server while the task runs.
 - `crates/nh/tests/questions.rs` is the demo of slice 2: the agent asks through `nh mcp`, the node restarts while the task waits, and `nh task answer` resumes it. Its fake `claude` needs `python3`.
 - `crates/nh/tests/tui.rs` is the demo of slice 3: `python3` drives `nh tui` in a pseudo terminal, makes a task with the form and waits for its result.
+- `crates/nh/tests/recovery.rs` is the recovery test of slice 4: two nodes, a node that sleeps, a node that restarts mid-task, and a server that loses its data.
 - CI (`.github/workflows/ci.yml`) runs the checks on Linux and the tests on Linux and macOS. The commits workflow lints the commit messages and the title of a pull request.
 
 ## Commits and versions

@@ -45,6 +45,8 @@ pub mod key {
     pub const ANSWERED_BY: &str = "neohar.answeredBy";
     /// `message.metadata` of a retry of a `FAILED` task.
     pub const RETRY: &str = "neohar.retry";
+    /// `status.message.metadata` of a `usage_limit`: when the node resumes the task.
+    pub const UNTIL: &str = "neohar.until";
 }
 
 /// The A2A JSON-RPC method names that neohar uses.
@@ -53,6 +55,7 @@ pub mod method {
     pub const GET_TASK: &str = "GetTask";
     pub const CANCEL_TASK: &str = "CancelTask";
     pub const GET_EVENTS: &str = "neohar/GetEvents";
+    pub const LIST_TASKS: &str = "ListTasks";
 }
 
 /// JSON-RPC error codes: A2A's and ours.
@@ -106,6 +109,8 @@ pub mod reason {
     pub const PROGRESS: &str = "progress";
     /// `INPUT_REQUIRED`: an agent question waits for a person.
     pub const QUESTION: &str = "question";
+    /// `WORKING`: the subscription of the harness is at its limit; see `neohar.until`.
+    pub const USAGE_LIMIT: &str = "usage_limit";
 }
 
 /// `neohar.origin`: who asked for a task.

@@ -41,6 +41,12 @@ struct Harness {
 
 #[cfg(unix)]
 async fn start(body: &str) -> Harness {
+    start_with(body, None).await
+}
+
+/// A node with a fake `claude` and, when `codex` is given, a fake `codex` with that script.
+#[cfg(unix)]
+async fn start_with(body: &str, codex: Option<&str>) -> Harness {
     let dir = tempfile::tempdir().unwrap();
     let project = dir.path().join("project");
     std::fs::create_dir(&project).unwrap();
@@ -51,6 +57,16 @@ async fn start(body: &str) -> Harness {
         .unwrap();
     assert!(init.success());
     let claude = fake_claude(dir.path(), body);
+    let codex = match codex {
+        Some(script) => {
+            use std::os::unix::fs::PermissionsExt as _;
+            let path = dir.path().join("codex");
+            std::fs::write(&path, script).unwrap();
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+            path
+        }
+        None => dir.path().join("no-codex"),
+    };
     let config = NodeConfig::parse(&format!(
         r#"
 id = "mac-1"
@@ -64,9 +80,11 @@ id = "neohar"
 path = "{}"
 [harnesses]
 claude = "{}"
+codex = "{}"
 "#,
         project.display(),
-        claude.display()
+        claude.display(),
+        codex.display()
     ))
     .unwrap();
     let node = Node::open(config, &dir.path().join("node.db"))
@@ -110,7 +128,7 @@ fn new_task_message(project: &str) -> Value {
 }
 
 async fn wait_for(url: &str, task_id: &str, state: TaskState) -> Task {
-    for _ in 0..100 {
+    for _ in 0..200 {
         let task: Task =
             serde_json::from_value(call(url, "GetTask", json!({"id": task_id})).await.unwrap())
                 .unwrap();
@@ -262,4 +280,140 @@ echo hi > CONTRIBUTORS"#,
     .await
     .unwrap_err();
     assert_eq!(error.code, nh_a2a::ext::code::INVALID_REQUEST);
+}
+
+fn task_message(id: &str, harness: &str) -> Value {
+    let mut params = new_task_message("neohar");
+    params["message"]["metadata"]["neohar.taskId"] = json!(id);
+    params["message"]["metadata"]["neohar.harness"] = json!(harness);
+    params
+}
+
+fn result_harness(task: &Task) -> String {
+    task.artifacts[0].parts[1].data.as_ref().unwrap()["harness"]
+        .as_str()
+        .unwrap()
+        .to_owned()
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn waits_for_a_usage_limit_and_resumes() {
+    // The first run hits the limit for 2 s; the resumed run ends well.
+    let h = start(
+        r#"case "$*" in
+  *--resume*) echo hi > CONTRIBUTORS;;
+  *) echo "{\"type\":\"rate_limit_event\",\"rate_limit_info\":{\"status\":\"rejected\",\"resetsAt\":$(( $(date +%s) + 2 ))}}"
+     echo '{"type":"result","subtype":"success","is_error":true,"result":"You have hit your limit"}'
+     exit 1;;
+esac"#,
+    )
+    .await;
+    call(&h.url, "SendMessage", new_task_message("neohar"))
+        .await
+        .unwrap();
+    let mut limited = None;
+    for _ in 0..100 {
+        let task: Task = serde_json::from_value(
+            call(&h.url, "GetTask", json!({"id": "task-1"}))
+                .await
+                .unwrap(),
+        )
+        .unwrap();
+        let message = task.status.message.clone();
+        if message
+            .as_ref()
+            .and_then(|m| m.meta_str(key::REASON))
+            .is_some_and(|reason| reason == "usage_limit")
+        {
+            limited = message;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let limited = limited.expect("no usage_limit status");
+    assert!(limited.meta_str(key::UNTIL).is_some());
+    assert!(h.node.inner.limits().contains_key("claude"));
+    let done = wait_for(&h.url, "task-1", TaskState::Completed).await;
+    assert!(h.project.join("CONTRIBUTORS").exists());
+    assert_eq!(result_harness(&done), "claude");
+}
+
+const FAKE_CODEX: &str = r#"#!/bin/sh
+if [ "$1" = "--version" ]; then echo "codex-cli 0.177.4"; exit 0; fi
+cat > /dev/null
+echo '{"type":"thread.started","thread_id":"th-1"}'
+echo '{"type":"item.started","item":{"id":"1","type":"command_execution","command":"touch README","status":"in_progress"}}'
+echo hi > README
+echo '{"type":"item.completed","item":{"id":"2","type":"agent_message","text":"Wrote a README."}}'
+echo '{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":2}}'
+"#;
+
+#[cfg(unix)]
+#[tokio::test]
+async fn runs_codex_and_picks_a_harness_for_any() {
+    let h = start_with("echo hi > CONTRIBUTORS", Some(FAKE_CODEX)).await;
+    let card: Value = reqwest::Client::new()
+        .get(format!("{}/.well-known/agent-card.json", h.url))
+        .bearer_auth(TOKEN)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(
+        card["capabilities"]["extensions"][2]["params"]["harnesses"][1]["version"],
+        "0.177.4"
+    );
+
+    call(&h.url, "SendMessage", task_message("task-codex", "codex"))
+        .await
+        .unwrap();
+    let done = wait_for(&h.url, "task-codex", TaskState::Completed).await;
+    assert_eq!(result_harness(&done), "codex");
+    assert_eq!(
+        done.artifacts[0].parts[0].text.as_deref(),
+        Some("Wrote a README.")
+    );
+
+    // `any` takes claude first, and codex while claude is at its limit.
+    call(&h.url, "SendMessage", task_message("task-any-1", "any"))
+        .await
+        .unwrap();
+    let done = wait_for(&h.url, "task-any-1", TaskState::Completed).await;
+    assert_eq!(result_harness(&done), "claude");
+    h.node.inner.limits().insert(
+        "claude".into(),
+        jiff::Timestamp::now()
+            .saturating_add(jiff::SignedDuration::from_hours(1))
+            .unwrap(),
+    );
+    call(&h.url, "SendMessage", task_message("task-any-2", "any"))
+        .await
+        .unwrap();
+    let done = wait_for(&h.url, "task-any-2", TaskState::Completed).await;
+    assert_eq!(result_harness(&done), "codex");
+
+    // `ListTasks` gives every task in pages, each with its facts.
+    let first: Value = call(&h.url, "ListTasks", json!({"pageSize": 2}))
+        .await
+        .unwrap();
+    assert_eq!(first["tasks"].as_array().unwrap().len(), 2);
+    assert_eq!(first["totalSize"], 3);
+    assert_eq!(
+        first["tasks"][0]["metadata"]["neohar.task"]["harness"],
+        "claude"
+    );
+    let token = first["nextPageToken"].as_str().unwrap();
+    assert!(!token.is_empty());
+    let second: Value = call(
+        &h.url,
+        "ListTasks",
+        json!({"pageSize": 2, "pageToken": token}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(second["tasks"].as_array().unwrap().len(), 1);
+    assert_eq!(second["nextPageToken"], "");
 }

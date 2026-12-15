@@ -1,11 +1,12 @@
 //! The runner: one trait, one adapter per harness ([D05], protocol section 10).
 //!
 //! An adapter runs a harness CLI as a child process in the task folder, reads its JSON events
-//! and turns them into [`RunEvent`]s and one [`Outcome`]. Slice 1 has the `claude` adapter.
+//! and turns them into [`RunEvent`]s and one [`Outcome`]. Slice 4 has the `claude` and `codex` adapters.
 //!
 //! [D05]: ../../rebuild/decisions/D05-runner-abstraction.md
 
 mod claude;
+mod codex;
 mod git;
 mod process;
 
@@ -17,6 +18,7 @@ use serde_json::Value;
 use tokio::sync::{mpsc, watch};
 
 pub use claude::Claude;
+pub use codex::Codex;
 pub use git::{Change, ChangedFile, Snapshot};
 
 /// The rule text that every run gets (protocol section 10).
@@ -80,8 +82,36 @@ pub enum Outcome {
         message: String,
         session_id: Option<String>,
     },
+    /// The subscription of the harness is at its limit. The node resumes the session after
+    /// `until` (a protocol time), or after a wait of its own when the harness did not say.
+    UsageLimit {
+        until: Option<String>,
+        message: String,
+        session_id: Option<String>,
+    },
     /// The run was cancelled and its process tree killed.
     Canceled,
+}
+
+/// Whether an error text of a harness says that the subscription is at its limit.
+pub fn is_usage_limit(text: &str) -> bool {
+    let text = text.to_lowercase();
+    [
+        "usage limit",
+        "hit your limit",
+        "rate limit",
+        "rate_limit",
+        "quota",
+    ]
+    .iter()
+    .any(|needle| text.contains(needle))
+}
+
+/// A Unix time in seconds as a protocol time.
+pub fn unix_time(seconds: i64) -> Option<String> {
+    jiff::Timestamp::from_second(seconds)
+        .ok()
+        .map(|ts| ts.to_string())
 }
 
 /// A boxed future, so a node can keep `Arc<dyn Runner>`.

@@ -58,6 +58,10 @@ pub struct NodeConfig {
     /// Where the CLIs of the harnesses are; default: the name on the `PATH`.
     #[serde(default)]
     pub harnesses: Harnesses,
+    /// How many pushed events the log keeps; older ones are deleted. The server reads a node
+    /// that it missed for longer with a full resync (`ListTasks`).
+    #[serde(default = "default_log_keep")]
+    pub log_keep: u64,
     /// The folder of `node.db`; default: the data folder of neohar.
     #[serde(default)]
     pub data_dir: Option<PathBuf>,
@@ -173,18 +177,29 @@ fn default_depth() -> u32 {
 pub struct Harnesses {
     #[serde(default = "default_claude")]
     pub claude: PathBuf,
+    #[serde(default = "default_codex")]
+    pub codex: PathBuf,
 }
 
 impl Default for Harnesses {
     fn default() -> Self {
         Self {
             claude: default_claude(),
+            codex: default_codex(),
         }
     }
 }
 
+fn default_log_keep() -> u64 {
+    100_000
+}
+
 fn default_claude() -> PathBuf {
     "claude".into()
+}
+
+fn default_codex() -> PathBuf {
+    "codex".into()
 }
 
 impl NodeConfig {

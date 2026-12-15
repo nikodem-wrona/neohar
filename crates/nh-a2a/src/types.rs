@@ -325,6 +325,29 @@ pub struct GetTaskRequest {
     pub history_length: Option<u32>,
 }
 
+/// `ListTasksRequest` of A2A (the fields that neohar uses).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ListTasksRequest {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub page_size: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub page_token: Option<String>,
+}
+
+/// `ListTasksResponse` of A2A. `nextPageToken` is empty on the last page.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ListTasksResponse {
+    pub tasks: Vec<Task>,
+    #[serde(default)]
+    pub next_page_token: String,
+    #[serde(default)]
+    pub page_size: u32,
+    #[serde(default)]
+    pub total_size: u32,
+}
+
 /// `CancelTaskRequest` of A2A.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
