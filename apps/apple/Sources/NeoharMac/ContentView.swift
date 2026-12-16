@@ -133,7 +133,8 @@ struct StateBadge: View {
             .font(.caption.weight(.semibold))
             .padding(.horizontal, 6)
             .padding(.vertical, 2)
-            .foregroundStyle(task.state.color)
-            .background(task.state.color.opacity(0.15), in: Capsule())
+            // White on the full color, so that it stays clear on a selected row too.
+            .foregroundStyle(.white)
+            .background(task.state.color.opacity(0.85), in: Capsule())
     }
 }

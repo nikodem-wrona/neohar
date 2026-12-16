@@ -52,7 +52,8 @@ struct TaskRowView: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
-            if let text = task.statusText, !text.isEmpty {
+            // The last progress line of a completed task says less than its result.
+            if let text = task.statusText, !text.isEmpty, task.state != .completed {
                 Text(text)
                     .font(.caption)
                     .foregroundStyle(.secondary)
