@@ -1,33 +1,35 @@
-import XCTest
+// Swift Testing, not XCTest: the Xcode command line tools have Swift Testing only.
+import Foundation
+import Testing
 
 @testable import NeoharKit
 
-final class NeoharKitTests: XCTestCase {
-    func testTimesWithAndWithoutFractions() {
-        XCTAssertNotNil(Time.parse("2026-12-16T10:53:09Z"))
-        XCTAssertNotNil(Time.parse("2026-12-16T10:53:09.123Z"))
-        XCTAssertNil(Time.parse("yesterday"))
+struct NeoharKitTests {
+    @Test func timesWithAndWithoutFractions() {
+        #expect(Time.parse("2026-12-16T10:53:09Z") != nil)
+        #expect(Time.parse("2026-12-16T10:53:09.123Z") != nil)
+        #expect(Time.parse("yesterday") == nil)
     }
 
-    func testANumberPicksItsOption() {
+    @Test func aNumberPicksItsOption() {
         // The Rust function through the bindings: this also proves that the library links.
-        XCTAssertEqual(answerText(options: ["red", "blue"], text: "2"), "blue")
-        XCTAssertEqual(answerText(options: ["red", "blue"], text: "green"), "green")
+        #expect(answerText(options: ["red", "blue"], text: "2") == "blue")
+        #expect(answerText(options: ["red", "blue"], text: "green") == "green")
     }
 
-    func testSavedSettingsWinOverTheFile() throws {
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: "neohar-tests-\(UUID())"))
+    @Test func savedSettingsWinOverTheFile() throws {
+        let defaults = try #require(UserDefaults(suiteName: "neohar-tests-\(UUID())"))
         ConnectionSettings.save(SwarmConfig(server: "ws://test:7700/app", token: "t", appId: "mac"), defaults)
-        XCTAssertEqual(ConnectionSettings.load(defaults).server, "ws://test:7700/app")
-        XCTAssertEqual(ConnectionSettings.load(defaults).token, "t")
+        #expect(ConnectionSettings.load(defaults).server == "ws://test:7700/app")
+        #expect(ConnectionSettings.load(defaults).token == "t")
     }
 
-    func testTheLabelOfAWaitForAChild() {
+    @Test func theLabelOfAWaitForAChild() {
         let item = TaskItem(
             node: "pi", taskId: "1", title: "t", state: .inputRequired,
             reason: "waiting_for_child", project: nil, harness: "claude",
             createdAt: "2026-12-16T10:53:09Z", updatedAt: "2026-12-16T10:53:09Z",
             statusText: nil, queued: false, ended: false)
-        XCTAssertEqual(item.stateLabel, "Waits for a delegated task")
+        #expect(item.stateLabel == "Waits for a delegated task")
     }
 }
