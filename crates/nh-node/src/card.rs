@@ -69,7 +69,10 @@ pub(crate) fn extended(inner: &Inner) -> AgentCard {
                 ext(
                     uri::PROFILES,
                     false,
-                    Some(json!({"profiles": config.profiles.allowed})),
+                    Some(json!({
+                        "profiles": config.profiles.allowed,
+                        "custom": config.profiles.custom,
+                    })),
                 ),
             ],
         },

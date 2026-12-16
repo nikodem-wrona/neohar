@@ -12,6 +12,7 @@ mod delegate;
 mod detect;
 mod local;
 pub mod mcp;
+mod permission;
 mod push;
 mod rpc;
 mod run;
@@ -82,6 +83,8 @@ pub(crate) struct Inner {
     pub(crate) registry_cache: Mutex<HashMap<String, serde_json::Value>>,
     /// The pushed events, for the fast path to the node of a parent task.
     pub(crate) forward: tokio::sync::mpsc::UnboundedSender<nh_a2a::ext::LoggedEvent>,
+    /// The agents that wait for the answer to a permission request now, by question id.
+    pub(crate) permission_waiters: Mutex<HashMap<String, tokio::sync::oneshot::Sender<String>>>,
     forward_rx: Mutex<Option<tokio::sync::mpsc::UnboundedReceiver<nh_a2a::ext::LoggedEvent>>>,
 }
 
@@ -114,6 +117,14 @@ impl Inner {
             last.insert(task_id.to_owned(), now);
         }
         due
+    }
+
+    pub(crate) fn waiters(
+        &self,
+    ) -> MutexGuard<'_, HashMap<String, tokio::sync::oneshot::Sender<String>>> {
+        self.permission_waiters
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     pub(crate) fn running(&self) -> MutexGuard<'_, HashMap<String, watch::Sender<bool>>> {
@@ -245,6 +256,7 @@ impl Node {
                 pushed_card: Mutex::new(String::new()),
                 registry_cache: Mutex::new(HashMap::new()),
                 forward,
+                permission_waiters: Mutex::new(HashMap::new()),
                 forward_rx: Mutex::new(Some(forward_rx)),
             }),
         };

@@ -545,10 +545,21 @@ impl Printer {
             && self.asked.as_deref() != Some(question.question_id.as_str())
         {
             self.asked = Some(question.question_id.clone());
-            println!(
-                "          Answer with: nh task answer {}/{} <text>",
-                row.node, row.task_id
-            );
+            if let Some(permission) = &question.permission {
+                println!(
+                    "          Permission: {} {}",
+                    permission.tool, permission.detail
+                );
+                println!(
+                    "          Answer with: nh task answer {}/{} 1 (allow), 2 (always allow) or 3 (deny)",
+                    row.node, row.task_id
+                );
+            } else {
+                println!(
+                    "          Answer with: nh task answer {}/{} <text>",
+                    row.node, row.task_id
+                );
+            }
         }
         self.history = self.history.max(detail.task.history.len());
         if row.state.is_final() && !self.result {

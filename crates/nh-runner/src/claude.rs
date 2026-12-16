@@ -14,6 +14,9 @@ const TOOL_PROGRESS_EVERY: Duration = Duration::from_secs(30);
 /// The longest progress line (protocol section 4).
 const PROGRESS_MAX: usize = 200;
 
+/// The node tool that answers the permission requests of `claude` (slice 9).
+const PERMISSION_TOOL: &str = "approve";
+
 /// The Claude Code adapter.
 #[derive(Clone, Debug)]
 pub struct Claude {
@@ -28,7 +31,8 @@ impl Claude {
         }
     }
 
-    /// The `--permission-mode` of a profile.
+    /// The `--permission-mode` of a profile. With the node tool `approve`, a request that the
+    /// mode does not allow goes to the node, which asks the person (slice 9).
     pub fn permission_mode(profile: &str) -> &'static str {
         match profile {
             nh_a2a::ext::profile::READ_ONLY => "dontAsk",
@@ -68,7 +72,17 @@ impl Claude {
             }}});
             args.push("--mcp-config".into());
             args.push(config.to_string());
-            allowed.extend(mcp.tools.iter().map(|tool| format!("mcp__neohar__{tool}")));
+            // Slice 9: the node answers the permission requests; the agent does not call it.
+            if mcp.tools.iter().any(|tool| tool == PERMISSION_TOOL) {
+                args.push("--permission-prompt-tool".into());
+                args.push(format!("mcp__neohar__{PERMISSION_TOOL}"));
+            }
+            allowed.extend(
+                mcp.tools
+                    .iter()
+                    .filter(|tool| *tool != PERMISSION_TOOL)
+                    .map(|tool| format!("mcp__neohar__{tool}")),
+            );
         }
         if !allowed.is_empty() {
             args.push("--allowedTools".into());
@@ -434,10 +448,18 @@ mod tests {
                 command: "/bin/nh".into(),
                 args: vec!["mcp".into()],
                 env: vec![("K".into(), "V".into())],
-                tools: vec!["ask_question".into()],
+                tools: vec!["ask_question".into(), "approve".into()],
             }),
         });
         assert!(args.contains(&"mcp__neohar__ask_question".to_owned()));
+        // The permission requests go to the node; the agent does not get the tool.
+        let at = args
+            .iter()
+            .position(|a| a == "--permission-prompt-tool")
+            .unwrap();
+        assert_eq!(args[at + 1], "mcp__neohar__approve");
+        let allowed = &args[args.iter().position(|a| a == "--allowedTools").unwrap() + 1];
+        assert!(!allowed.contains("approve"), "{allowed}");
         assert!(args.iter().any(|a| a.contains("\"command\":\"/bin/nh\"")));
         assert!(args.ends_with(&["--resume".to_owned(), "s1".to_owned()]));
         assert!(!args.contains(&"p".to_owned()));

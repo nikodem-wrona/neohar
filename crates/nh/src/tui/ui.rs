@@ -223,12 +223,24 @@ pub fn detail_lines(detail: &TaskDetail) -> Vec<Line<'static>> {
     }
     if let Some(question) = &detail.question {
         lines.push(Line::raw(""));
+        let heading = match &question.permission {
+            Some(_) => "Permission (y: allow  A: always allow  n: deny  a: answer)",
+            None => "Question (a: answer)",
+        };
         lines.push(Line::styled(
-            "Question (a: answer)",
+            heading,
             Style::new().fg(Color::Magenta).bold(),
         ));
         for text in question.text.lines() {
             lines.push(Line::raw(format!("  {text}")));
+        }
+        if let Some(permission) = &question.permission
+            && !permission.detail.is_empty()
+        {
+            lines.push(Line::styled(
+                format!("  {}: {}", permission.tool, permission.detail),
+                Style::new().fg(Color::Yellow).bold(),
+            ));
         }
         for (number, option) in question.options.iter().flatten().enumerate() {
             lines.push(Line::raw(format!("    {}. {option}", number + 1)));
@@ -327,13 +339,14 @@ fn field<'a>(label: &'a str, value: String, active: bool) -> Line<'a> {
 fn draw_modal(frame: &mut Frame, app: &App, modal: &Modal) {
     match modal {
         Modal::Help => {
-            let inner = popup(frame, "Keys", 60, 17);
+            let inner = popup(frame, "Keys", 60, 18);
             let text = [
                 "Lists:   ↑↓ or j k move, Tab nodes/tasks, Enter open",
                 "         Enter on a node opens its card",
                 "         s steps through the states, n new task",
                 "         g reloads, q quits",
                 "A task:  a answers the question (a number picks an option)",
+                "         y allows, A always allows, n denies a permission",
                 "         c cancels, r retries a FAILED task",
                 "         ↑↓ PgUp PgDn scroll, Esc back",
                 "New:     Tab moves, ←→ change node, profile, harness",
@@ -532,11 +545,39 @@ mod tests {
                 text: "Which color?".into(),
                 options: Some(vec!["red".into(), "blue".into()]),
                 asked_at: String::new(),
+                permission: None,
             }),
         ));
         app.modal = Some(Modal::Answer("2".into()));
         let text = screen(&app);
         for needle in ["Paint the button", "Which color?", "2. blue", "Answer   2"] {
+            assert!(text.contains(needle), "no {needle:?} in:\n{text}");
+        }
+    }
+
+    #[test]
+    fn draws_a_permission_request() {
+        let mut app = App::new(String::new());
+        app.detail = Some(detail(
+            row("mac-1", "a", TaskState::InputRequired),
+            Some(Question {
+                question_id: "q1".into(),
+                text: "The agent asks to use the command `open -a Steam`.".into(),
+                options: Some(vec!["Allow".into(), "Always allow".into(), "Deny".into()]),
+                asked_at: String::new(),
+                permission: Some(nh_a2a::ext::Permission {
+                    tool: "Bash".into(),
+                    detail: "open -a Steam".into(),
+                }),
+            }),
+        ));
+        let text = screen(&app);
+        for needle in [
+            "Permission (y: allow",
+            "Bash: open -a Steam",
+            "1. Allow",
+            "2. Always allow",
+        ] {
             assert!(text.contains(needle), "no {needle:?} in:\n{text}");
         }
     }

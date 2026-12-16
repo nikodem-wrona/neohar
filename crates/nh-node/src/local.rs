@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::Inner;
+use crate::permission::Decision;
 use crate::run::{redact, status, while_working};
 
 /// A call of a node tool.
@@ -102,6 +103,7 @@ async fn call(
                 text: question_text,
                 options,
                 asked_at: nh_a2a::now(),
+                permission: None,
             };
             let asked = {
                 let mut store = inner.store();
@@ -124,6 +126,59 @@ async fn call(
                 }
                 Ok(false) => result("The task is not working now: end your turn.", true),
                 Err(error) => result(format!("The node could not store it: {error}"), true),
+            }
+        }
+        "approve" => {
+            // `claude --permission-prompt-tool`: `{tool_name, input, tool_use_id}` in, and
+            // `{behavior: "allow", updatedInput}` or `{behavior: "deny", message}` out.
+            let tool = text("tool_name");
+            let input = call
+                .arguments
+                .get("input")
+                .cloned()
+                .unwrap_or_else(|| serde_json::json!({}));
+            let permission = nh_a2a::ext::Permission {
+                detail: crate::permission::detail_of(&tool, &input),
+                tool,
+            };
+            let why = input
+                .get("description")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_owned();
+            let reply = match crate::permission::request(&inner, &task_id, permission, &why).await {
+                Decision::Allow => serde_json::json!({"behavior": "allow", "updatedInput": input}),
+                Decision::Deny(message) => {
+                    serde_json::json!({"behavior": "deny", "message": message})
+                }
+            };
+            result(reply.to_string(), false)
+        }
+        "request_command" => {
+            let command = text("command");
+            if command.is_empty() {
+                return result("Give the command.", true);
+            }
+            let permission = nh_a2a::ext::Permission {
+                tool: crate::permission::SHELL.into(),
+                detail: command.clone(),
+            };
+            match crate::permission::request(&inner, &task_id, permission, &text("reason")).await {
+                Decision::Allow => {
+                    let folder = inner
+                        .store()
+                        .task(&task_id)
+                        .ok()
+                        .flatten()
+                        .and_then(|stored| stored.folder)
+                        .unwrap_or_default();
+                    tracing::info!(%task_id, "the node runs an allowed command");
+                    let (ok, output) =
+                        crate::permission::run_command(std::path::Path::new(&folder), &command)
+                            .await;
+                    result(output, !ok)
+                }
+                Decision::Deny(message) => result(message, true),
             }
         }
         "find_nodes" => {

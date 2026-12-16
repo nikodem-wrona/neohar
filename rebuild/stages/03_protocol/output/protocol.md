@@ -77,7 +77,7 @@ The node builds its card from `node.toml` and from detection ([architecture](../
 | `urn:neohar:ext:device:v1` | `{os, arch, cpu?, cpus, memoryGb?, gpu?}`. `os` and `arch` are the names of Rust (`macos`, `windows`, `linux`; `aarch64`, `x86_64`). |
 
 **Detection** (slice 6). At start and then every hour, the node runs `--version` (or `version`, `-version`) of the tools that it knows: git, gh, python3, node, bun, deno, cargo, go, java, dotnet, swift, docker, ffmpeg, and of each extra name. It reads the hardware from `/proc` and `nvidia-smi` (Linux), `sysctl` and `system_profiler` (macOS) or `Get-CimInstance` (Windows).
-| `urn:neohar:ext:profiles:v1` | `profiles: ["read-only", "edit-in-folder", "full"]` |
+| `urn:neohar:ext:profiles:v1` | `profiles: ["read-only", "edit-in-folder", "full", "desktop"]`, `custom: [{id, base, description, allow}]` (slice 9: the custom profiles of the node and their permission rules) |
 
 ### `node.toml`
 
@@ -106,13 +106,23 @@ examples = ["Build the game for Windows and run the play-mode tests"]
 id = "game"
 path = 'C:\dev\game'
 description = "The Unity game"
+allow = ["Bash(dotnet *)"]            # slice 9: rules for every task in this project
 
 [tools]
 extra = ["unity"]
 
 [profiles]
 default = "edit-in-folder"
-allowed = ["read-only", "edit-in-folder", "full"]
+allowed = ["read-only", "edit-in-folder", "full", "desktop"]
+
+[[profiles.custom]]                   # slice 9: a built-in profile plus permission rules
+id = "desktop"
+base = "edit-in-folder"               # edit-in-folder or full
+description = "Open apps on the desktop"
+allow = ["Bash(open -a *)"]
+
+[permissions]
+wait_secs = 600                       # how long an agent waits for an answer, then ends its turn
 
 [delegation]
 max_depth = 2
@@ -154,6 +164,7 @@ The node rejects the task (state `REJECTED`, reason in `status.message`) when th
 | `TASK_STATE_WORKING` | `usage_limit` (+ `neohar.until`) | the subscription is at its limit; the node resumes after `until` |
 | `TASK_STATE_INPUT_REQUIRED` | `question` | an agent question waits for a person ([D05](../../../decisions/D05-runner-abstraction.md)) |
 | `TASK_STATE_INPUT_REQUIRED` | `waiting_for_child` (+ `neohar.childTaskId`) | a delegation is running; no answer from a person is expected |
+| `TASK_STATE_INPUT_REQUIRED` | `permission` | the agent asks for a permission (slice 9, section 6) |
 | `TASK_STATE_COMPLETED` | - | done; the result artifact exists |
 | `TASK_STATE_FAILED` | `harness_error`, `node_restart`, `no_session` | ended with an error |
 | `TASK_STATE_CANCELED` | - | cancelled by a person (`CancelTask`) |
@@ -165,7 +176,7 @@ stateDiagram-v2
   SUBMITTED --> REJECTED
   SUBMITTED --> WORKING
   WORKING --> WORKING: progress / usage_limit
-  WORKING --> INPUT_REQUIRED: question / waiting_for_child
+  WORKING --> INPUT_REQUIRED: question / waiting_for_child / permission
   INPUT_REQUIRED --> WORKING: answer / child result
   WORKING --> COMPLETED
   WORKING --> FAILED
@@ -220,6 +231,18 @@ At `COMPLETED` the task has one artifact with `name: "result"`:
 
 While a turn of the task still runs (the agent asked and has not ended its turn yet), the node waits up to 30 s, then answers `neohar.busy` (section 12); the server keeps the answer in its outbox and sends it again. The prompt of the resume is `The person answered your question.\nQuestion: <question>\nAnswer: <answer>`.
 
+### Permission requests (slice 9)
+
+A headless agent cannot ask at a terminal. When it needs a permission, it asks its node: `claude` through `--permission-prompt-tool mcp__neohar__approve`, the other harnesses with the tool `request_command` (section 9). The node allows at once when a rule allows: a rule of the custom profile of the task, a rule of its project (`[[projects]] allow`), a rule that a person added with "Always allow" in that project, or a grant of an earlier answer (below). Else it asks the person.
+
+**A rule** is `Tool` (every use of the tool) or `Tool(pattern)`. `*` in the pattern stands for any text. The pattern is matched against the detail of the request: the command of `Bash`, the path of `Read`, `Write`, `Edit` and `MultiEdit`, the URL of `WebFetch`, the query of `WebSearch`, the pattern of `Glob` and `Grep`. A pattern with `*` never matches a command that has `;`, `&`, `|`, `` ` ``, `$(`, `<`, `>` or a new line, so `Bash(open -a *)` does not allow `open -a Steam; rm -rf ~`. "Always allow" keeps the exact tool and detail, not a pattern.
+
+**A permission request** is a question (as above) with the reason `permission`. The text part says what the agent asks to do, the options are `["Allow", "Always allow", "Deny"]`, and the data part has `permission: {tool, detail}` too. An answer is the same `SendMessage` as for a question. "Allow" (or `yes`, `y`) allows once; "Always allow" (or `always`) allows and keeps a rule; "Deny" (or `no`, `n`) denies; any other text denies, and the agent reads the text.
+
+The agent waits for the answer up to `[permissions] wait_secs` (default 600). An answer in that time goes to the agent at once: the node does not wait for the end of the turn, the task goes back to `WORKING`, and the agent goes on. After that time the agent gets "The person has not answered the permission request yet. End your turn now." and the task stays `INPUT_REQUIRED`. A later answer resumes the harness session: "Allow" keeps a one-time grant of the exact tool and detail for the task and gives the prompt `The person allowed <what>. Do it again now.`; a deny gives a prompt that says not to try again.
+
+`approve` gives Claude Code `{"behavior": "allow", "updatedInput": <input>}` or `{"behavior": "deny", "message": "..."}` as JSON text. `request_command` runs an allowed command with `sh -c` (`cmd /C` on Windows) in the task folder, outside the sandbox of the harness, for at most 5 minutes, and gives `exit code <n>` and the redacted output (at most 8000 characters).
+
 ## 7. Messages between agents
 
 `send_message(taskRef, text)` from an agent becomes `SendMessage` to the node that owns the task, with `taskId` set, `role: ROLE_AGENT`, and `metadata: {"neohar.kind": "agent_message", "neohar.from": "<node>/<taskId>"}`. The receiving node stores it in the task's inbox and adds every unread inbox message to the prompt of the next resume. It never interrupts a running turn and never changes the state. The sending node finds the receiving node with the token in its `[peers]` and the URL in the card of the registry. The unread messages go after the prompt of a resume as `Messages from other agents while you waited:` and one line `- From <node>/<taskId>: <text>` each. A message to an unknown task gets `TaskNotFoundError`.
@@ -259,6 +282,10 @@ Each harness gets the MCP server `nh mcp --task <taskId>` (stdio), which talks t
 | `delegate_task` | `{node, prompt, project, harness?, profile?}` | "Delegated as <node>/<taskId>. End your turn now." | `SendMessage` to that node (section 4) with `depth + 1`; parent goes to `INPUT_REQUIRED` / `waiting_for_child` |
 | `ask_node` | `{node, question}` | same as `delegate_task` | a delegation with `profile: "read-only"` and no project; the child's result text comes back as the answer |
 | `send_message` | `{task: "<node>/<taskId>", text}` | `ok` | section 7 |
+| `approve` | `{tool_name, input, tool_use_id}` | `{"behavior": "allow", "updatedInput"}` or `{"behavior": "deny", "message"}` | only for `claude`, as its `--permission-prompt-tool`; section 6, permission requests |
+| `request_command` | `{command, reason?}` | `exit code <n>` and the output | only for `codex` and `gemini`; asks like `approve`, then runs the command outside the sandbox |
+
+`nh mcp` lists only the tools in `NEOHAR_TOOLS` (a comma list that the node sets for each run): the tools above, `approve` for `claude` or `request_command` for the others, and neither for a `read-only` task.
 
 The registry endpoint on the server (`/registry`, JSON-RPC, the token of any node) has two methods: `registry.find({tags?})` and `registry.card({node})`. With `tags`, `registry.find` gives only the nodes with a skill that has one of the tags (letter case does not matter). `registry.card` gives `-32061` for a node that is not in `server.toml` and `-32052` when the server has no card of the node yet. The node caches the last answer to each call and uses it when the server is down, with a note that it can be old.
 
@@ -287,8 +314,8 @@ The parent's node acts on the first of the two and ignores the other (same `chil
 | failed | `result` with an error, or exit code not 0 | `turn.failed`, `error` | a `status` other than `SUCCESS` (the `error` of the `result`, a string or `{type, message}`), or exit code not 0 |
 | usage limit | a `rate_limit_event` with `status: "rejected"` (its `resetsAt` gives `neohar.until`), or an error result that says "limit" (the old `...|<unix time>` form too) | a `turn.failed` or `error` that says "usage limit", "rate limit" or "quota"; no time, so the node waits 30 min | an error that says "quota", "usage limit" or "rate limit" (the docs do not give the form); no time, so the node waits 30 min |
 | resume | `--resume <id>` | `codex exec [options] resume <id> -` (the prompt on stdin) | `--conversation <id>` |
-| rules and tools | `--append-system-prompt`, `--mcp-config`, `--allowedTools` | the rules before the first prompt (no system prompt flag); `-c mcp_servers.neohar.{command,args,env,enabled_tools}=...`; `-c approval_policy="never"` | the rules before the first prompt; the prompt in `--prompt=<text>`. `agy` has no flag for a run's MCP server: with `[harnesses] gemini_mcp = true` the person adds `neohar` (`nh mcp`, no `--task`) to `~/.gemini/config/mcp_config.json`, and the adapter gives the task in `NEOHAR_TASK_ID`, `NEOHAR_LOCAL_URL` and `NEOHAR_TASK_TOKEN` in the environment of `agy`. Else `--json-schema` with `{status: done \| question, summary, question, options}` and rules that say to ask in it; the other node tools are not there |
-| profile to flags | `read-only`: `--permission-mode dontAsk` with read tools only; `edit-in-folder`: `acceptEdits`; `full`: `auto` | `read-only`: default sandbox; `edit-in-folder`: `--sandbox workspace-write`; `full`: `--sandbox danger-full-access` | `read-only`: refused (`bad_profile`): `agy` has no mode that cannot write; `edit-in-folder`: `--sandbox --dangerously-skip-permissions`; `full`: `--dangerously-skip-permissions` |
+| rules and tools | `--append-system-prompt`, `--mcp-config`, `--allowedTools` (the node tools but `approve`), `--permission-prompt-tool mcp__neohar__approve` | the rules before the first prompt (no system prompt flag), with a rule to use `request_command` for a command that the sandbox blocks; `-c mcp_servers.neohar.{command,args,env,enabled_tools}=...`; `-c approval_policy="never"`: `codex exec` has no way to send an approval out | the rules before the first prompt; the prompt in `--prompt=<text>`. `agy` has no flag for a run's MCP server: with `[harnesses] gemini_mcp = true` the person adds `neohar` (`nh mcp`, no `--task`) to `~/.gemini/config/mcp_config.json`, and the adapter gives the task in `NEOHAR_TASK_ID`, `NEOHAR_LOCAL_URL` and `NEOHAR_TASK_TOKEN` in the environment of `agy`. Else `--json-schema` with `{status: done \| question, summary, question, options}` and rules that say to ask in it; the other node tools are not there |
+| profile to flags | `read-only`: `--permission-mode dontAsk` with read tools only; `edit-in-folder`: `acceptEdits`; `full`: `auto`. A custom profile uses the flags of its `base` | `read-only`: default sandbox; `edit-in-folder`: `--sandbox workspace-write`; `full`: `--sandbox danger-full-access` | `read-only`: refused (`bad_profile`): `agy` has no mode that cannot write; `edit-in-folder`: `--sandbox --dangerously-skip-permissions`; `full`: `--dangerously-skip-permissions` |
 
 Every run gets the rule text: "When you need a person, call ask_question and then end your turn. When you delegate, end your turn after delegate_task." The changed files of the result come from `git status` in the project after the run, not from the harness.
 

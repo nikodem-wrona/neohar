@@ -22,9 +22,6 @@ use serde_json::Value;
 
 use crate::{Inner, authorized, failed_status, run};
 
-/// The profiles that the node can run.
-const SUPPORTED_PROFILES: &[&str] = &[profile::READ_ONLY, profile::EDIT_IN_FOLDER, profile::FULL];
-
 pub(crate) async fn handle(
     State(inner): State<Arc<Inner>>,
     headers: HeaderMap,
@@ -112,9 +109,15 @@ async fn send_message(inner: &Arc<Inner>, request: SendMessageRequest) -> Result
             }
             _ => {}
         }
-        // The turn that asked the question can still be ending: wait for it a little.
+        // The turn that asked the question can still be ending: wait for it a little. An agent
+        // that waits for the answer to a permission request gets it at once (slice 9).
+        let waits_for_answer = || {
+            message
+                .meta_str(key::QUESTION_ID)
+                .is_some_and(|question_id| inner.waiters().contains_key(question_id))
+        };
         for _ in 0..300 {
-            if !inner.running().contains_key(&task_id) {
+            if !inner.running().contains_key(&task_id) || waits_for_answer() {
                 break;
             }
             tokio::time::sleep(Duration::from_millis(100)).await;
@@ -186,14 +189,15 @@ async fn send_message(inner: &Arc<Inner>, request: SendMessageRequest) -> Result
         ))
     } else if harness == "any" && inner.harnesses.is_empty() {
         Some((reason::BAD_HARNESS, "No harness is installed.".to_owned()))
-    } else if !config.profiles.allowed.contains(&profile)
-        || !SUPPORTED_PROFILES.contains(&profile.as_str())
+    } else if !config.profiles.allowed.contains(&profile) || config.base_profile(&profile).is_none()
     {
         Some((
             reason::BAD_PROFILE,
             format!("The profile {profile:?} is not allowed on {}.", config.id),
         ))
-    } else if harness_id == "gemini" && !nh_runner::Gemini::supports(&profile) {
+    } else if harness_id == "gemini"
+        && !nh_runner::Gemini::supports(config.base_profile(&profile).unwrap_or(""))
+    {
         Some((
             reason::BAD_PROFILE,
             format!("The harness gemini (agy) has no {profile:?} mode."),
@@ -301,7 +305,16 @@ fn to_task(inner: &Arc<Inner>, task_id: &str, message: Message) -> Result<Value,
     let text = message.text_content();
     if let Some(question_id) = message.meta_str(key::QUESTION_ID) {
         let answered_by = message.meta_str(key::ANSWERED_BY).unwrap_or("unknown");
-        if inner.running().contains_key(task_id) {
+        // Slice 9: a permission request. Its agent may wait for the answer in a turn that runs.
+        let open = inner
+            .store()
+            .open_question(task_id)
+            .map_err(internal)?
+            .filter(|question| question.question_id == question_id);
+        let waits = open
+            .as_ref()
+            .is_some_and(|question| inner.waiters().contains_key(&question.question_id));
+        if inner.running().contains_key(task_id) && !waits {
             return Err(RpcError::new(
                 code::BUSY,
                 "the task runs a turn now; try again when it waits",
@@ -328,6 +341,33 @@ fn to_task(inner: &Arc<Inner>, task_id: &str, message: Message) -> Result<Value,
                 return Err(RpcError::new(code::INVALID_PARAMS, "no such question"));
             }
             AnswerResult::Stored => {}
+        }
+        if let Some(question) = &open
+            && let Some(permission) = &question.permission
+        {
+            let text = redact(&text);
+            match crate::permission::answered(
+                inner,
+                task_id,
+                question,
+                permission,
+                &text,
+                answered_by,
+            ) {
+                None => tracing::info!(%task_id, "the waiting agent got the answer"),
+                Some(prompt) => {
+                    tracing::info!(%task_id, "permission answered; the harness resumes");
+                    run::start(
+                        inner.clone(),
+                        task_id.to_owned(),
+                        run::Turn {
+                            prompt,
+                            resume: true,
+                        },
+                    );
+                }
+            }
+            return current_task(inner, task_id);
         }
         let question = stored
             .task

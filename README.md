@@ -118,6 +118,22 @@ You need [Tailscale](https://tailscale.com) on each device, and Claude Code or C
    pi = "nh_..."           # the token of pi (its `token` in its node.toml)
    win = "nh_..."
    ```
+   An agent with no person at its terminal asks you when it needs a permission, for example to run `open -a Steam`. The task shows `INPUT_REQUIRED` with the command. In `nh tui`, press `y` to allow, `A` to always allow it in this project, or `n` to deny. With the CLI, answer `1`, `2` or `3`. The agent waits up to 10 minutes for you; then it stops its turn, and your answer starts it again. To allow commands with no question, give rules in `node.toml`. A rule is `Tool` or `Tool(pattern)`, and `*` stands for any text:
+
+   ```toml
+   [profiles]
+   allowed = ["edit-in-folder", "desktop"]
+
+   [[profiles.custom]]
+   id = "desktop"          # use it with --profile desktop
+   base = "edit-in-folder"
+   allow = ["Bash(open -a *)"]
+
+   [permissions]
+   wait_secs = 600         # how long an agent waits for your answer
+   ```
+
+   A project can have rules too: `allow = ["Bash(cargo *)"]` in its `[[projects]]` entry. A rule with `*` never allows a command that has `;`, `&`, `|` or a redirect. Codex cannot send its questions out of its sandbox, so a Codex agent asks with the tool `request_command`, and the node runs the command when you allow it.
 8. Start each part with the session and again after a crash: `nh service install server` on the Pi, `nh service install node` on each node. This writes a launchd agent (macOS), a systemd user service (Linux) or a scheduled task at log-on (Windows). `nh service print node` shows the file first; `nh service uninstall node` removes it. On the Pi, also run `sudo loginctl enable-linger $USER`, so the services run without a log-in.
 9. Back up the server to a Mac: add this to `server.toml`. Each day the server sends its own tables (the nodes, the outbox, the answers) to `mac-1`, which keeps the newest seven in `backups/` of its data folder.
 
@@ -147,7 +163,7 @@ The data is in `~/.local/share/neohar` on Linux and `~/Library/Application Suppo
 | `nh task ls [--node <n>] [--state <s>]` | Lists the tasks, newest first. |
 | `nh task show <node>/<taskId> [--follow]` | Shows a task. `--follow` prints each change until the task ends. |
 | `nh task cancel <node>/<taskId>` | Cancels a task. The node kills the harness. |
-| `nh task answer <node>/<taskId> <text>` | Answers the open question of a task. A number picks an option. The agent continues. |
+| `nh task answer <node>/<taskId> <text>` | Answers the open question or permission request of a task. A number picks an option (for a permission: 1 allow, 2 always allow, 3 deny). The agent continues. |
 | `nh task retry <node>/<taskId> [text]` | Runs a failed task again, in the same session of the harness when it has one. |
 | `nh tui` | Opens the terminal UI: the nodes, the tasks by node and state, one task with its question and result, the card of a node (Enter on a node), a new task, answer, cancel and retry. It rings the bell (and on macOS shows a notification) when a task asks a question or ends. Press `?` for the keys. |
 | `nh token new` | Prints a new token. |

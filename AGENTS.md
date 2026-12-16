@@ -43,6 +43,7 @@ mise run build:nh   # the release nh binary
 - `crates/nh/tests/recovery.rs` is the recovery test of slice 4: two nodes, a node that sleeps, a node that restarts mid-task, and a server that loses its data.
 - `crates/nh/tests/backup.rs` is the backup test of slice 5: the server sends a backup to its node, and `nh server restore` brings it back.
 - `crates/nh/tests/gemini.rs` is the demo of slice 8: the task of slice 2 with a fake `agy` that asks in its `--json-schema` answer.
+- `crates/nh/tests/permissions.rs` is the demo of slice 9: a fake `claude` asks for permissions through `approve`. A rule of a custom profile allows one command, the person allows one while the agent waits, and a late "always allow" resumes the task.
 - `crates/nh/tests/delegation.rs` is the demo of slice 7: an agent on `mac-1` delegates to `pi`, gets a message and the result, and gets the result through the server when `mac-1` stops while `pi` works. Set `NH_TEST_LOG` (for example `info,nh_server=debug`) to change the logs of the `nh` processes in these tests.
 - `crates/nh/tests/discovery.rs` is the demo of slice 6: two nodes push their cards, and an agent finds the node with a `unity` skill through `find_nodes` and `get_node_card`.
 - CI (`.github/workflows/ci.yml`) runs the checks on Linux and the tests on Linux (x64 and arm64), macOS and Windows. The end-to-end tests use Unix shells, so Windows runs the unit tests only. The commits workflow lints the commit messages and the title of a pull request.

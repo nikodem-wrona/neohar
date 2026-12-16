@@ -144,6 +144,9 @@ async fn run(command: Command) -> anyhow::Result<ExitCode> {
                     None => std::env::var("NEOHAR_TASK_ID")
                         .context("give --task or set NEOHAR_TASK_ID")?,
                 },
+                tools: std::env::var("NEOHAR_TOOLS")
+                    .ok()
+                    .map(|list| list.split(',').map(str::to_owned).collect()),
             };
             let stdin = tokio::io::BufReader::new(tokio::io::stdin());
             nh_node::mcp::serve(link, stdin, tokio::io::stdout()).await?;

@@ -151,6 +151,18 @@ pub mod reason {
     pub const USAGE_LIMIT: &str = "usage_limit";
     /// `INPUT_REQUIRED`: a delegated task runs; see `neohar.childTaskId`.
     pub const WAITING_FOR_CHILD: &str = "waiting_for_child";
+    /// `INPUT_REQUIRED`: the agent needs a permission from a person (slice 9).
+    pub const PERMISSION: &str = "permission";
+}
+
+/// The answers to a permission request (slice 9). An answer that is none of them denies, and
+/// the agent reads it.
+pub mod permission {
+    pub const ALLOW: &str = "Allow";
+    pub const ALWAYS_ALLOW: &str = "Always allow";
+    pub const DENY: &str = "Deny";
+    /// The options of a permission request, in this order.
+    pub const OPTIONS: [&str; 3] = [ALLOW, ALWAYS_ALLOW, DENY];
 }
 
 /// A tool of the device, in `urn:neohar:ext:tools:v1`. `version` is `None` for an extra name of
@@ -311,6 +323,20 @@ pub struct QuestionData {
     pub question_id: String,
     pub options: Option<Vec<String>>,
     pub asked_at: String,
+    /// Only in a permission request: what the agent wants to do.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub permission: Option<Permission>,
+}
+
+/// What an agent asks to do (slice 9): a tool of the harness and what it acts on, for
+/// example `Bash` and `open -a Steam`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Permission {
+    pub tool: String,
+    /// The command, the path or the URL; empty when the tool acts on nothing of that kind.
+    #[serde(default)]
+    pub detail: String,
 }
 
 /// An open question, read from a status in `INPUT_REQUIRED` with the reason `question`.
@@ -321,13 +347,19 @@ pub struct Question {
     pub text: String,
     pub options: Option<Vec<String>>,
     pub asked_at: String,
+    /// A permission request has this; a question of the agent does not.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub permission: Option<Permission>,
 }
 
 impl Question {
     /// The open question of a status, if it has one.
     pub fn from_status(status: &crate::types::TaskStatus) -> Option<Self> {
         if status.state != crate::types::TaskState::InputRequired
-            || reason_of(status) != Some(reason::QUESTION)
+            || !matches!(
+                reason_of(status),
+                Some(reason::QUESTION | reason::PERMISSION)
+            )
         {
             return None;
         }
@@ -342,6 +374,7 @@ impl Question {
             text: message.text_content(),
             options: data.options,
             asked_at: data.asked_at,
+            permission: data.permission,
         })
     }
 
@@ -353,12 +386,16 @@ impl Question {
                 question_id: self.question_id.clone(),
                 options: self.options.clone(),
                 asked_at: self.asked_at.clone(),
+                permission: self.permission.clone(),
             })
             .unwrap_or_default(),
         ));
-        message
-            .metadata
-            .insert(key::REASON.into(), reason::QUESTION.into());
+        let why = if self.permission.is_some() {
+            reason::PERMISSION
+        } else {
+            reason::QUESTION
+        };
+        message.metadata.insert(key::REASON.into(), why.into());
         message
     }
 }

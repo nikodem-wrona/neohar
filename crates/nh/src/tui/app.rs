@@ -183,7 +183,7 @@ impl App {
                     continue;
                 }
                 let what = match row.state {
-                    TaskState::InputRequired => "asks a question",
+                    TaskState::InputRequired => "waits for you",
                     TaskState::Completed => "completed",
                     TaskState::Failed => "failed",
                     TaskState::Rejected => "was rejected",
@@ -374,6 +374,27 @@ impl App {
             KeyCode::Down | KeyCode::Char('j') => self.scroll = self.scroll.saturating_add(1),
             KeyCode::PageUp => self.scroll = self.scroll.saturating_sub(10),
             KeyCode::PageDown => self.scroll = self.scroll.saturating_add(10),
+            KeyCode::Char(key @ ('y' | 'n' | 'A'))
+                if detail
+                    .question
+                    .as_ref()
+                    .is_some_and(|question| question.permission.is_some()) =>
+            {
+                // Slice 9: one key answers a permission request.
+                let text = match key {
+                    'y' => nh_a2a::ext::permission::ALLOW,
+                    'A' => nh_a2a::ext::permission::ALWAYS_ALLOW,
+                    _ => nh_a2a::ext::permission::DENY,
+                };
+                let question = detail.question.as_ref()?;
+                return Some(Action::Answer(AnswerTask {
+                    node: detail.row.node.clone(),
+                    task_id: detail.row.task_id.clone(),
+                    question_id: question.question_id.clone(),
+                    text: text.to_owned(),
+                    request_id: Some(nh_a2a::new_id()),
+                }));
+            }
             KeyCode::Char('a') if detail.question.is_some() => {
                 self.modal = Some(Modal::Answer(String::new()));
             }
@@ -598,7 +619,7 @@ pub mod tests {
         assert_eq!(
             alerts,
             [Alert {
-                title: "mac-1 asks a question".into(),
+                title: "mac-1 waits for you".into(),
                 body: "Task a".into()
             }]
         );
@@ -675,6 +696,7 @@ pub mod tests {
             text: "Which color?".into(),
             options: Some(vec!["red".into(), "blue".into()]),
             asked_at: "2026-12-15T10:00:00Z".into(),
+            permission: None,
         };
         app.detail = Some(detail(
             row("mac-1", "a", TaskState::InputRequired),
@@ -693,5 +715,31 @@ pub mod tests {
         // Retry is only for a FAILED task.
         assert_eq!(app.on_key(key(KeyCode::Char('r'))), None);
         assert!(app.modal.is_none());
+    }
+
+    #[test]
+    fn one_key_answers_a_permission_request() {
+        let mut app = App::new(String::new());
+        let question = Question {
+            question_id: "p1".into(),
+            text: "The agent asks to use the command `open -a Steam`.".into(),
+            options: Some(vec!["Allow".into(), "Always allow".into(), "Deny".into()]),
+            asked_at: "2026-12-16T10:00:00Z".into(),
+            permission: Some(nh_a2a::ext::Permission {
+                tool: "Bash".into(),
+                detail: "open -a Steam".into(),
+            }),
+        };
+        app.detail = Some(detail(
+            row("mac-1", "a", TaskState::InputRequired),
+            Some(question),
+        ));
+        for (key_char, text) in [('y', "Allow"), ('A', "Always allow"), ('n', "Deny")] {
+            let Some(Action::Answer(answer)) = app.on_key(key(KeyCode::Char(key_char))) else {
+                panic!("no answer for {key_char}");
+            };
+            assert_eq!(answer.text, text);
+            assert_eq!(answer.question_id, "p1");
+        }
     }
 }

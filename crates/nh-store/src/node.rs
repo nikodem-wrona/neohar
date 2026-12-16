@@ -49,6 +49,7 @@ CREATE TABLE IF NOT EXISTS seen_messages (
 ";
 
 mod delegation;
+mod permission;
 
 pub use delegation::{Child, ChildState, InboxMessage};
 
@@ -103,6 +104,16 @@ impl NodeStore {
     fn with(conn: Connection, node_id: &str) -> Result<Self> {
         conn.execute_batch(SCHEMA)?;
         conn.execute_batch(delegation::SCHEMA)?;
+        conn.execute_batch(permission::SCHEMA)?;
+        // Slice 9: a permission request keeps what the agent asked to do.
+        let has_permission: bool = conn.query_row(
+            "SELECT COUNT(*) > 0 FROM pragma_table_info('questions') WHERE name = 'permission'",
+            [],
+            |row| row.get(0),
+        )?;
+        if !has_permission {
+            conn.execute_batch("ALTER TABLE questions ADD COLUMN permission TEXT")?;
+        }
         Ok(Self {
             conn,
             node_id: node_id.to_owned(),
@@ -239,8 +250,8 @@ impl NodeStore {
     pub fn ask(&mut self, task_id: &str, question: &nh_a2a::ext::Question) -> Result<LoggedEvent> {
         let tx = self.conn.transaction()?;
         tx.execute(
-            "INSERT INTO questions (question_id, task_id, text, options, asked_at)
-             VALUES (?1, ?2, ?3, ?4, ?5)",
+            "INSERT INTO questions (question_id, task_id, text, options, asked_at, permission)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
             params![
                 question.question_id,
                 task_id,
@@ -250,7 +261,12 @@ impl NodeStore {
                     .as_ref()
                     .map(serde_json::to_string)
                     .transpose()?,
-                question.asked_at
+                question.asked_at,
+                question
+                    .permission
+                    .as_ref()
+                    .map(serde_json::to_string)
+                    .transpose()?,
             ],
         )?;
         let status = TaskStatus {
@@ -306,7 +322,7 @@ impl NodeStore {
     pub fn open_question(&self, task_id: &str) -> Result<Option<nh_a2a::ext::Question>> {
         self.conn
             .query_row(
-                "SELECT question_id, text, options, asked_at FROM questions
+                "SELECT question_id, text, options, asked_at, permission FROM questions
                  WHERE task_id = ?1 AND answer IS NULL ORDER BY asked_at DESC LIMIT 1",
                 [task_id],
                 |row| {
@@ -315,16 +331,18 @@ impl NodeStore {
                         row.get::<_, String>(1)?,
                         row.get::<_, Option<String>>(2)?,
                         row.get::<_, String>(3)?,
+                        row.get::<_, Option<String>>(4)?,
                     ))
                 },
             )
             .optional()?
-            .map(|(question_id, text, options, asked_at)| {
+            .map(|(question_id, text, options, asked_at, permission)| {
                 Ok(nh_a2a::ext::Question {
                     question_id,
                     text,
                     options: options.map(|o| serde_json::from_str(&o)).transpose()?,
                     asked_at,
+                    permission: permission.map(|p| serde_json::from_str(&p)).transpose()?,
                 })
             })
             .transpose()
@@ -704,6 +722,7 @@ mod question_tests {
             text: "Which name?".into(),
             options: Some(vec!["a".into(), "b".into()]),
             asked_at: nh_a2a::now(),
+            permission: None,
         };
         store.ask("t1", &question).unwrap();
         let task = store.task("t1").unwrap().unwrap().task;

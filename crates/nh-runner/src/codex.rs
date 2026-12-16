@@ -15,6 +15,11 @@ const ITEM_PROGRESS_EVERY: Duration = Duration::from_secs(30);
 
 const PROGRESS_MAX: usize = 200;
 
+/// Codex cannot send its approvals out of `codex exec` (slice 9): the agent asks the node.
+const COMMAND_RULE: &str = "When the sandbox blocks a command that the task needs (for \
+example to open an app or to use the network), call request_command with the command: the \
+node asks the person and runs it outside the sandbox.";
+
 /// The Codex adapter.
 #[derive(Clone, Debug)]
 pub struct Codex {
@@ -100,7 +105,14 @@ impl Codex {
     /// Codex has no system prompt flag: the rules go before the first prompt.
     fn prompt(request: &RunRequest) -> String {
         if request.resume.is_some() {
-            request.prompt.clone()
+            return request.prompt.clone();
+        }
+        let has_command = request
+            .mcp
+            .as_ref()
+            .is_some_and(|mcp| mcp.tools.iter().any(|tool| tool == "request_command"));
+        if has_command {
+            format!("{RULES} {COMMAND_RULE}\n\n{}", request.prompt)
         } else {
             format!("{RULES}\n\n{}", request.prompt)
         }
@@ -368,5 +380,11 @@ mod tests {
             ..request
         };
         assert!(Codex::prompt(&first).starts_with(RULES));
+        assert!(!Codex::prompt(&first).contains("request_command"));
+        let mut with_command = first.clone();
+        if let Some(mcp) = &mut with_command.mcp {
+            mcp.tools.push("request_command".into());
+        }
+        assert!(Codex::prompt(&with_command).contains(COMMAND_RULE));
     }
 }

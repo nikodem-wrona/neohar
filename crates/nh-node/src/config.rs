@@ -59,6 +59,8 @@ pub struct NodeConfig {
     pub profiles: Profiles,
     #[serde(default)]
     pub delegation: Delegation,
+    #[serde(default)]
+    pub permissions: Permissions,
     /// Where the CLIs of the harnesses are; default: the name on the `PATH`.
     #[serde(default)]
     pub harnesses: Harnesses,
@@ -118,6 +120,10 @@ pub struct Project {
     pub path: PathBuf,
     #[serde(default)]
     pub description: String,
+    /// Permission rules that every task in this project has (slice 9), for example
+    /// `"Bash(cargo *)"`.
+    #[serde(default)]
+    pub allow: Vec<String>,
 }
 
 /// `[tools]`.
@@ -136,6 +142,9 @@ pub struct Profiles {
     pub default: String,
     #[serde(default = "default_allowed")]
     pub allowed: Vec<String>,
+    /// `[[profiles.custom]]`: profiles of this node on top of a built-in one (slice 9).
+    #[serde(default)]
+    pub custom: Vec<CustomProfile>,
 }
 
 impl Default for Profiles {
@@ -143,8 +152,45 @@ impl Default for Profiles {
         Self {
             default: default_profile(),
             allowed: default_allowed(),
+            custom: Vec::new(),
         }
     }
+}
+
+/// `[[profiles.custom]]`: a built-in profile and the permission rules that it adds, for
+/// example `desktop` = `edit-in-folder` and `"Bash(open -a *)"`.
+#[derive(Clone, Debug, Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct CustomProfile {
+    pub id: String,
+    /// `edit-in-folder` or `full`.
+    pub base: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub allow: Vec<String>,
+}
+
+/// `[permissions]` (slice 9).
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Permissions {
+    /// How long an agent waits for an answer to a permission request before it ends its
+    /// turn. The answer then resumes the task.
+    #[serde(default = "default_wait_secs")]
+    pub wait_secs: u64,
+}
+
+impl Default for Permissions {
+    fn default() -> Self {
+        Self {
+            wait_secs: default_wait_secs(),
+        }
+    }
+}
+
+fn default_wait_secs() -> u64 {
+    600
 }
 
 fn default_profile() -> String {
@@ -283,6 +329,41 @@ impl NodeConfig {
                 )));
             }
         }
+        let mut ids = std::collections::BTreeSet::new();
+        for custom in &self.profiles.custom {
+            if crate::permission::BUILT_IN.contains(&custom.id.as_str()) || !ids.insert(&custom.id)
+            {
+                return Err(ConfigError::Invalid(format!(
+                    "profiles.custom {:?}: the id is used already",
+                    custom.id
+                )));
+            }
+            if !matches!(
+                custom.base.as_str(),
+                nh_a2a::ext::profile::EDIT_IN_FOLDER | nh_a2a::ext::profile::FULL
+            ) {
+                return Err(ConfigError::Invalid(format!(
+                    "profiles.custom {:?}: base must be edit-in-folder or full",
+                    custom.id
+                )));
+            }
+        }
+        for profile in &self.profiles.allowed {
+            if self.base_profile(profile).is_none() {
+                return Err(ConfigError::Invalid(format!(
+                    "profiles.allowed: no profile {profile:?}"
+                )));
+            }
+        }
+        let rules = self
+            .profiles
+            .custom
+            .iter()
+            .flat_map(|custom| &custom.allow)
+            .chain(self.projects.iter().flat_map(|project| &project.allow));
+        for rule in rules {
+            crate::permission::Rule::parse(rule).map_err(ConfigError::Invalid)?;
+        }
         if let Some(id) = &self.default_project
             && self.project(id).is_none()
         {
@@ -304,6 +385,19 @@ impl NodeConfig {
 
     pub fn project(&self, id: &str) -> Option<&Project> {
         self.projects.iter().find(|project| project.id == id)
+    }
+
+    /// The built-in profile of a profile: itself, or the base of a custom profile. `None` for
+    /// a profile that the node does not have.
+    pub fn base_profile<'a>(&'a self, id: &'a str) -> Option<&'a str> {
+        if crate::permission::BUILT_IN.contains(&id) {
+            return Some(id);
+        }
+        self.profiles
+            .custom
+            .iter()
+            .find(|custom| custom.id == id)
+            .map(|custom| custom.base.as_str())
     }
 
     /// The project of a task that names none: `default_project`, or the only project.

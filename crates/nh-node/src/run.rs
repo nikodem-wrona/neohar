@@ -212,10 +212,24 @@ pub(crate) fn while_working(
 }
 
 /// The tools of the node for one task, when the node can give them.
-fn mcp_for(inner: &Inner, task_id: &str) -> Option<McpServer> {
+fn mcp_for(inner: &Inner, task_id: &str, harness: &str, profile: &str) -> Option<McpServer> {
     let command = inner.mcp_command.get()?.clone();
     let url = inner.local_url.get()?.clone();
     let token = format!("{}{}", nh_a2a::new_id(), nh_a2a::new_id()).replace('-', "");
+    // Slice 9: `claude` sends its permission requests to `approve`; the other harnesses get
+    // `request_command` for a command that their sandbox blocks. A read-only task asks for
+    // nothing.
+    let mut tools: Vec<String> = TOOLS.iter().map(|tool| (*tool).to_owned()).collect();
+    if profile != profile::READ_ONLY {
+        tools.push(
+            if harness == "claude" {
+                "approve"
+            } else {
+                "request_command"
+            }
+            .into(),
+        );
+    }
     inner.tokens().insert(task_id.to_owned(), token.clone());
     Some(McpServer {
         command,
@@ -223,8 +237,9 @@ fn mcp_for(inner: &Inner, task_id: &str) -> Option<McpServer> {
         env: vec![
             ("NEOHAR_LOCAL_URL".into(), url),
             ("NEOHAR_TASK_TOKEN".into(), token),
+            ("NEOHAR_TOOLS".into(), tools.join(",")),
         ],
-        tools: TOOLS.iter().map(|tool| (*tool).to_owned()).collect(),
+        tools,
     })
 }
 
@@ -266,7 +281,13 @@ async fn run(
     };
     let folder = PathBuf::from(stored.folder.clone().unwrap_or_default());
     // A read-only task with no project may read every project.
-    let extra_dirs = if stored.info.profile == profile::READ_ONLY && stored.info.project.is_none() {
+    // A custom profile runs the harness with its built-in base profile.
+    let base = inner
+        .config
+        .base_profile(&stored.info.profile)
+        .unwrap_or(profile::READ_ONLY)
+        .to_owned();
+    let extra_dirs = if base == profile::READ_ONLY && stored.info.project.is_none() {
         inner
             .config
             .projects
@@ -294,10 +315,10 @@ async fn run(
         task_id: task_id.to_owned(),
         prompt,
         folder: folder.clone(),
-        profile: stored.info.profile.clone(),
+        profile: base.clone(),
         resume,
         extra_dirs,
-        mcp: mcp_for(inner, task_id),
+        mcp: mcp_for(inner, task_id, &stored.info.harness, &base),
     };
     let runner = harness.runner.clone();
     let mut handle = tokio::spawn(async move { runner.run(request, events_tx, cancel).await });
@@ -423,6 +444,7 @@ async fn run(
                 text: redact(&text),
                 options: options.map(|list| list.iter().map(|o| redact(o)).collect()),
                 asked_at: nh_a2a::now(),
+                permission: None,
             };
             let mut store = inner.store();
             let working = store

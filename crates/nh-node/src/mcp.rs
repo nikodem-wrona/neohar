@@ -58,6 +58,23 @@ pub fn tools() -> Value {
             }, "required": ["node", "question"]}
         },
         {
+            "name": "approve",
+            "description": "The permission prompt of the node: Claude Code calls it when a tool needs a permission. Do not call it yourself.",
+            "inputSchema": {"type": "object", "properties": {
+                "tool_name": {"type": "string"},
+                "input": {"type": "object"},
+                "tool_use_id": {"type": "string"}
+            }, "required": ["tool_name", "input"]}
+        },
+        {
+            "name": "request_command",
+            "description": "Run a shell command that your sandbox blocks (for example, open an app or use the network). The node asks the person or checks its rules, then runs the command in the task folder outside the sandbox and gives you the exit code and the output. If the person has not answered yet, end your turn: the answer comes as your next prompt.",
+            "inputSchema": {"type": "object", "properties": {
+                "command": {"type": "string"},
+                "reason": {"type": "string", "description": "Why the task needs it, in one short line."}
+            }, "required": ["command"]}
+        },
+        {
             "name": "send_message",
             "description": "Send a short message to another running task, given as <node>/<taskId>. The other agent reads it when its next turn starts.",
             "inputSchema": {"type": "object", "properties": {
@@ -74,6 +91,30 @@ pub struct Link {
     pub url: String,
     pub token: String,
     pub task_id: String,
+    /// The tools that this agent gets (`NEOHAR_TOOLS`); `None` gives all of them.
+    pub tools: Option<Vec<String>>,
+}
+
+impl Link {
+    /// The tools of [`tools`] that this agent gets.
+    fn tools(&self) -> Value {
+        let all = tools();
+        let Some(names) = &self.tools else {
+            return all;
+        };
+        Value::Array(
+            all.as_array()
+                .into_iter()
+                .flatten()
+                .filter(|tool| {
+                    tool.get("name")
+                        .and_then(Value::as_str)
+                        .is_some_and(|name| names.iter().any(|n| n == name))
+                })
+                .cloned()
+                .collect(),
+        )
+    }
 }
 
 impl Link {
@@ -131,7 +172,7 @@ pub async fn serve(
                 "serverInfo": {"name": "neohar", "version": env!("CARGO_PKG_VERSION")},
             }}),
             "ping" => json!({"jsonrpc": "2.0", "id": id, "result": {}}),
-            "tools/list" => json!({"jsonrpc": "2.0", "id": id, "result": {"tools": tools()}}),
+            "tools/list" => json!({"jsonrpc": "2.0", "id": id, "result": {"tools": link.tools()}}),
             "tools/call" => {
                 let name = params.get("name").and_then(Value::as_str).unwrap_or("");
                 let arguments = params.get("arguments").cloned().unwrap_or(json!({}));
