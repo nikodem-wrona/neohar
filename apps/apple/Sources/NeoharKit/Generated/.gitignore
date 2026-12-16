@@ -1,0 +1,3 @@
+# build.sh writes the Swift bindings of nh-apple here (uniffi-bindgen).
+*
+!.gitignore

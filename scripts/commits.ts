@@ -33,6 +33,7 @@ export const TYPES: Record<string, string> = {
 
 export const SCOPES: Record<string, string> = {
   a2a: 'crates/nh-a2a: the A2A types, our extensions and the app API types',
+  apple: 'apps/apple and crates/nh-apple: the native apps and their Rust client',
   cli: 'crates/nh: the nh binary and its commands',
   client: 'crates/nh-client: the client of the app API',
   deps: 'a change of the dependencies only',

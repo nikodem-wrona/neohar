@@ -1,0 +1,3 @@
+# build.sh writes the header and the module map of nh-apple here.
+*
+!.gitignore

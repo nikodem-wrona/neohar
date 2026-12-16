@@ -65,3 +65,11 @@ run = "bun scripts/release.ts"
 [tasks."build:nh"]
 description = "Build the release nh binary (target/release/nh)"
 run = "cargo build -p nh --release --locked"
+
+[tasks."build:mac"]
+description = "Build the Mac app target/apple/neohar.app (macOS only): nh-apple, its Swift bindings and the Swift package in apps/apple. Pass -- --install to copy it to ~/Applications"
+run = "bash apps/apple/build.sh"
+
+[tasks."test:mac"]
+description = "Build the Mac app and run the tests of its Swift package (macOS only)"
+run = "bash apps/apple/build.sh --test"
