@@ -136,11 +136,22 @@ async fn send_message(inner: &Arc<Inner>, request: SendMessageRequest) -> Result
     let config = &inner.config;
     let prompt = message.text_content();
     let harness = message.meta_str(key::HARNESS).unwrap_or("").to_owned();
-    let project_id = message.meta_str(key::PROJECT).map(str::to_owned);
     let profile = message
         .meta_str(key::PROFILE)
         .unwrap_or(&config.profiles.default)
         .to_owned();
+    // A task that names no project gets the default project of the node. A read-only task
+    // with no project stays without one: it may read every project.
+    let project_id = message
+        .meta_str(key::PROJECT)
+        .map(str::trim)
+        .filter(|id| !id.is_empty())
+        .map(str::to_owned)
+        .or_else(|| {
+            (profile != profile::READ_ONLY)
+                .then(|| config.default_project().map(|project| project.id.clone()))
+                .flatten()
+        });
     let depth = message
         .metadata
         .get(key::DEPTH)

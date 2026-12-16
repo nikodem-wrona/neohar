@@ -133,7 +133,7 @@ A task starts with `SendMessage` whose `message` has no `taskId`. The node reads
 | Key | Type | Required | Meaning |
 |---|---|---|---|
 | `neohar.harness` | `"claude" \| "codex" \| "gemini" \| "any"` | yes | `any`: the node picks a signed-in harness |
-| `neohar.project` | string | yes, except for `read-only` | a project id from the node's card; a `read-only` task with no project may read every project path |
+| `neohar.project` | string | no | a project id from the node's card. With no project (or an empty one), a task gets the node's default project: `default_project` in `node.toml`, or the only project of the node. A `read-only` task with no project gets no default and may read every project path. With no project and no default, the node rejects the task with `bad_project` |
 | `neohar.profile` | string | no | a permission profile; default from `node.toml` |
 | `neohar.origin` | `{kind: "app" \| "node", id}` | yes | who asked: an app id or `<node>/<taskId>` |
 | `neohar.parentTaskId` | string | no | for a delegation: `<node>/<taskId>` of the parent |

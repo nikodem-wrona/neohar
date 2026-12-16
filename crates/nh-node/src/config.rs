@@ -49,6 +49,10 @@ pub struct NodeConfig {
     pub skills: Vec<Skill>,
     #[serde(default)]
     pub projects: Vec<Project>,
+    /// The project of a task that names none. When it is not set and the node has one project
+    /// only, that project is the default.
+    #[serde(default)]
+    pub default_project: Option<String>,
     #[serde(default)]
     pub tools: Tools,
     #[serde(default)]
@@ -279,6 +283,13 @@ impl NodeConfig {
                 )));
             }
         }
+        if let Some(id) = &self.default_project
+            && self.project(id).is_none()
+        {
+            return Err(ConfigError::Invalid(format!(
+                "default_project {id:?} is not in [[projects]]"
+            )));
+        }
         Ok(())
     }
 
@@ -293,6 +304,15 @@ impl NodeConfig {
 
     pub fn project(&self, id: &str) -> Option<&Project> {
         self.projects.iter().find(|project| project.id == id)
+    }
+
+    /// The project of a task that names none: `default_project`, or the only project.
+    pub fn default_project(&self) -> Option<&Project> {
+        match &self.default_project {
+            Some(id) => self.project(id),
+            None if self.projects.len() == 1 => self.projects.first(),
+            None => None,
+        }
     }
 }
 
@@ -343,5 +363,24 @@ description = "This repository"
         assert!(NodeConfig::parse(&good.replace(PROJECT, "neohar")).is_err());
         assert!(NodeConfig::parse(&format!("{good}\nunknown = 1\n")).is_err());
         assert!(NodeConfig::parse(&good.replace("mac-1", "mac 1")).is_err());
+        assert!(
+            NodeConfig::parse(&good.replace("[server]", "default_project = \"x\"\n[server]"))
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn finds_the_default_project() {
+        let good = good();
+        let one = NodeConfig::parse(&good).unwrap();
+        assert_eq!(one.default_project().unwrap().id, "neohar");
+
+        let other = format!("{good}\n[[projects]]\nid = \"web\"\npath = '{PROJECT}'\n");
+        let two = NodeConfig::parse(&other).unwrap();
+        assert!(two.default_project().is_none());
+
+        let chosen = other.replace("[server]", "default_project = \"web\"\n[server]");
+        let chosen = NodeConfig::parse(&chosen).unwrap();
+        assert_eq!(chosen.default_project().unwrap().id, "web");
     }
 }

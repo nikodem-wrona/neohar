@@ -190,6 +190,18 @@ async fn runs_a_task_to_the_end() {
 
 #[cfg(unix)]
 #[tokio::test]
+async fn runs_a_task_with_no_project_in_the_default_project() {
+    let h = start("echo hi > CONTRIBUTORS").await;
+    let task: Value = call(&h.url, "SendMessage", new_task_message(""))
+        .await
+        .unwrap();
+    assert_eq!(task["task"]["status"]["state"], "TASK_STATE_SUBMITTED");
+    wait_for(&h.url, "task-1", TaskState::Completed).await;
+    assert!(h.project.join("CONTRIBUTORS").exists());
+}
+
+#[cfg(unix)]
+#[tokio::test]
 async fn rejects_an_unknown_project_and_a_bad_token() {
     let h = start("").await;
     let task: Value = call(&h.url, "SendMessage", new_task_message("other"))

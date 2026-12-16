@@ -81,9 +81,10 @@ pub struct NewTask {
     /// The node that runs the task, for example mac-1.
     #[arg(long)]
     node: String,
-    /// A project id of the node (a [[projects]] entry of its node.toml).
+    /// A project id of the node (a [[projects]] entry of its node.toml); default: the default
+    /// project of the node.
     #[arg(long)]
-    project: String,
+    project: Option<String>,
     /// The harness: claude, codex, gemini, or any (the node picks one that is not at its limit).
     #[arg(long, default_value = "claude")]
     harness: String,
@@ -229,7 +230,7 @@ pub async fn task(command: TaskCommand) -> anyhow::Result<ExitCode> {
                 .create(&CreateTask {
                     node: new.node.clone(),
                     prompt: new.prompt.join(" "),
-                    project: Some(new.project.clone()),
+                    project: new.project.clone(),
                     harness: new.harness.clone(),
                     profile: new.profile.clone(),
                     title: new.title.clone(),

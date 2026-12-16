@@ -394,13 +394,20 @@ fn draw_modal(frame: &mut Frame, app: &App, modal: &Modal) {
                 "◀ {} ▶",
                 PROFILES[form.profile].unwrap_or("default of the node")
             );
+            let mut project = field(
+                "Project",
+                form.project.clone(),
+                form.field == Field::Project,
+            );
+            if form.project.is_empty() {
+                project.spans.push(Span::styled(
+                    "default of the node",
+                    Style::new().fg(Color::DarkGray),
+                ));
+            }
             let lines = vec![
                 field("Node", node, form.field == Field::Node),
-                field(
-                    "Project",
-                    form.project.clone(),
-                    form.field == Field::Project,
-                ),
+                project,
                 field("Profile", profile, form.field == Field::Profile),
                 field(
                     "Harness",

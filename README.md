@@ -79,6 +79,8 @@ You need [Tailscale](https://tailscale.com) on each device, and Claude Code or C
    description = "This repository"
    ```
 
+   A task with no project goes to the default project. Set it with `default_project = "neohar"` above `[server]`. When the node has one project only, that project is the default.
+
    Tell the swarm what the device can do. Agents read this with `find_nodes` and `get_node_card`. The node also finds its tools (git, python3, node, cargo, docker and others) and its hardware (OS, CPU, memory, GPU) by itself:
 
    ```toml
@@ -141,7 +143,7 @@ The data is in `~/.local/share/neohar` on Linux and `~/Library/Application Suppo
 | `nh node` | Runs the node of this device. |
 | `nh nodes` | Lists the nodes: online or offline, busy, harnesses. |
 | `nh nodes <node> [--json]` | Shows the card of a node: its skills, projects, tools, hardware and profiles. |
-| `nh task new --node <n> --project <p> <prompt>` | Sends a task and follows it to the end. `--detach` prints the reference and stops. `--profile` sets `read-only`, `edit-in-folder` or `full` (the node must allow it in `[profiles]`). `--harness` sets `claude` (the default), `codex`, `gemini` or `any`. |
+| `nh task new --node <n> [--project <p>] <prompt>` | Sends a task and follows it to the end. With no `--project`, the task goes to the default project of the node. `--detach` prints the reference and stops. `--profile` sets `read-only`, `edit-in-folder` or `full` (the node must allow it in `[profiles]`). `--harness` sets `claude` (the default), `codex`, `gemini` or `any`. |
 | `nh task ls [--node <n>] [--state <s>]` | Lists the tasks, newest first. |
 | `nh task show <node>/<taskId> [--follow]` | Shows a task. `--follow` prints each change until the task ends. |
 | `nh task cancel <node>/<taskId>` | Cancels a task. The node kills the harness. |
