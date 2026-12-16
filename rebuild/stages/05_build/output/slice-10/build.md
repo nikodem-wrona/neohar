@@ -44,3 +44,4 @@ Status: built, waiting for the demo on the Mac. The plan is [slices.md](../../..
 - The app reads the newest 200 tasks, as `nh tui`.
 - The app is signed ad hoc: the first open may need a right click and Open.
 - No iPhone target yet; `NeoharKit` is ready for it.
+- With the command line tools only (no Xcode), `build.sh` builds against the newest SDK where `@State` is not a macro, because the SwiftUI macro plugin comes only with Xcode. The tests use Swift Testing, because the command line tools have no XCTest. On `mac-1` (macOS 27, Swift 6.4) the command line tools also had stale `PackageDescription` interface files of Swift 5.10 that stop every `Package.swift` from loading; reinstall the command line tools (or remove those two files) to fix it.
