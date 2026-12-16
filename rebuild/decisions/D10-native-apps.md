@@ -26,5 +26,7 @@ SwiftUI for macOS and iOS, one shared Swift package, with a Rust client crate ex
 ## Later
 Deferred on 2026-12-15 by [D11](D11-terminal-ui-first.md): a terminal UI comes first, and the native apps come after a working product. The choice of SwiftUI stays.
 
+Resumed on 2026-12-16 (Nikodem: "lets build native mac os desktop app now"), when the terminal UI worked: slice 10 builds the Mac app; the iPhone app comes later.
+
 ## Consequences
 Stage 02 names the client crate and the app targets. The server sends push notifications through APNs to the iPhone and the Mac, which replaces the Web Push of the old app. The apps build with Xcode on a MacBook; CI for them needs a macOS runner.

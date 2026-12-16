@@ -168,9 +168,20 @@ The data is in `~/.local/share/neohar` on Linux and `~/Library/Application Suppo
 | `nh tui` | Opens the terminal UI: the nodes, the tasks by node and state, one task with its question and result, the card of a node (Enter on a node), a new task, answer, cancel and retry. It rings the bell (and on macOS shows a notification) when a task asks a question or ends. Press `?` for the keys. |
 | `nh token new` | Prints a new token. |
 
+## The Mac app
+
+`apps/apple/` is a native SwiftUI app for macOS 14 or later with everything of `nh tui` in a window: the nodes, the tasks by state and node, one task with its question, result and changed files, a new task with the projects and profiles of the node card, cancel, retry and the card of a node. A notification comes when a task asks or ends, and you can answer a question in the notification. The app reads the same `cli.toml` as the CLI, so it needs no setup where `nh tui` works; the settings (⌘,) can name another server or token.
+
+```console
+$ mise run build:mac              # target/apple/neohar.app
+$ mise run build:mac -- --install # also copy it to ~/Applications
+```
+
+The build needs macOS, Rust and Swift 5.10 or later (the Xcode command line tools).
+
 ## What comes next
 
-The native apps. See [the slices](rebuild/stages/04_slices/output/slices.md).
+The iPhone app and push notifications. See [the slices](rebuild/stages/04_slices/output/slices.md).
 
 ## Contributing
 

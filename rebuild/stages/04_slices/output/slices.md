@@ -2,7 +2,7 @@
 
 Status: draft (stage 04), for Nikodem to pick slice 1. Built on the approved [architecture](../../02_architecture/output/architecture.md) and [protocol](../../03_protocol/output/protocol.md). Each slice runs end to end on real devices and is useful on its own. Sizes: S about a day, M a few days, L about a week of agent work with reviews.
 
-The order puts daily use first: one task on one Mac, then questions, then the terminal UI, then more devices, then agents working with each other. The native apps come after that ([D11](../../../decisions/D11-terminal-ui-first.md)).
+The order puts daily use first: one task on one Mac, then questions, then the terminal UI, then more devices, then agents working with each other. The native apps come after that ([D11](../../../decisions/D11-terminal-ui-first.md)): the Mac app is slice 10, the iPhone app comes later.
 
 ## 1. One task, end to end (L)
 
@@ -101,17 +101,17 @@ The order puts daily use first: one task on one Mac, then questions, then the te
 
 **Demo.** `nh task new --node mac-1 "open Steam"`: the TUI shows the command, Allow opens Steam. With the `desktop` profile, the same task opens Steam with no question.
 
-## Later, when the product works: the native apps ([D10](../../../decisions/D10-native-apps.md), [D11](../../../decisions/D11-terminal-ui-first.md))
+## 10. The Mac app (L)
 
-### The Mac app (L)
+**Goal.** Everything of the terminal UI in a native window ([D10](../../../decisions/D10-native-apps.md)). Started on 2026-12-16, when the terminal UI worked on the Mac ([D11](../../../decisions/D11-terminal-ui-first.md)).
 
-**Goal.** Everything of the terminal UI in a native window.
-
-**Adds.** `nh-client` (app-API types and connection) with UniFFI bindings; `apps/apple/` with the shared Swift package and the macOS target ([D10](../../../decisions/D10-native-apps.md)). Screens: nodes, tasks (by node and state), task detail (progress, question, result, changed files), new task, answer. Native notifications on the Mac from the open app.
+**Adds.** `nh-client` (app-API types and connection) with UniFFI bindings; `apps/apple/` with the shared Swift package and the macOS target ([D10](../../../decisions/D10-native-apps.md)). Screens: nodes, tasks (by node and state), task detail (progress, question, result, changed files), new task, answer, cancel, retry, the card of a node. Native notifications on the Mac from the open app. No change of the app API.
 
 **Devices.** `mac-1` (app), all nodes.
 
 **Demo.** Send a task to `win` from the Mac app, answer its question from a notification, read the result.
+
+## Later: the iPhone app ([D10](../../../decisions/D10-native-apps.md), [D11](../../../decisions/D11-terminal-ui-first.md))
 
 ### The iPhone app and push (M)
 
