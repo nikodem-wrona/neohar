@@ -50,9 +50,26 @@ MAP
 cp target/release/libnh_apple.a "$here/.build/rust/libnh_apple.a"
 
 echo "==> Swift package"
+# In an SDK where `@State` is a macro, the macro plugin (SwiftUIMacros) comes only with Xcode.
+# With the command line tools only, use the newest SDK where `@State` is a property wrapper.
+developer=$(xcode-select -p 2>/dev/null || true)
+test_flags=()
+if [[ -z "${SDKROOT:-}" && "$developer" == */CommandLineTools ]]; then
+  core=System/Library/Frameworks/SwiftUICore.framework/Modules/SwiftUICore.swiftmodule
+  for sdk in $(ls -d "$developer"/SDKs/MacOSX[0-9]*.sdk 2>/dev/null | sort -V -r); do
+    if [[ -d "$sdk/$core" ]] && ! grep -qs '"StateMacro"' "$sdk/$core"/arm64e-apple-macos.swiftinterface; then
+      export SDKROOT="$sdk"
+      echo "Use $SDKROOT (no Xcode, so no SwiftUIMacros plugin)"
+      break
+    fi
+  done
+  # The command line tools do not always give the plugin of Swift Testing to the compiler.
+  testing="$developer/usr/lib/swift/host/plugins/testing"
+  [[ -d "$testing" ]] && test_flags=(-Xswiftc -plugin-path -Xswiftc "$testing")
+fi
 swift build --package-path "$here" -c release --product neohar
 if $run_tests; then
-  swift test --package-path "$here"
+  swift test --package-path "$here" ${test_flags[@]+"${test_flags[@]}"}
 fi
 
 echo "==> neohar.app"
