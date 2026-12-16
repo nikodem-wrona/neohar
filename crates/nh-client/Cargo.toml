@@ -1,6 +1,6 @@
 [package]
 name = "nh-client"
-description = "The client of the app API, for the nh CLI and later nh tui"
+description = "The client of the app API, for the nh CLI, nh tui and the native apps"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
