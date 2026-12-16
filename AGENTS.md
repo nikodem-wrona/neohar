@@ -16,6 +16,7 @@ The layout:
 - `apps/desktop/`: the Tauri app. `apps/web/`: the phone app.
 - `packages/`: the UI packages.
 - `tools/`: the test and bench tools.
+- `rebuild/`: the ICM workspace that plans the rebuild of neohar as an agent swarm. Start at `rebuild/AGENTS.md`.
 - `mise.toml`: the pinned toolchain (Rust stable, Bun) and every task.
 
 ## Commands

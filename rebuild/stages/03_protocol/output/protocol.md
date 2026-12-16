@@ -1,0 +1,297 @@
+# Protocol - the wire of the neohar agent swarm
+
+Status: draft (stage 03). Built on the approved [architecture](../../02_architecture/output/architecture.md). A2A names and fields follow A2A v1.0 (`specification/a2a.proto` in the a2aproject/A2A repository, read 2026-12-15). Only the `neohar` extensions are ours. CLI facts: [agent-clis.md](../../../_shared/agent-clis.md) (checked 2026-12-14).
+
+## 1. Conventions
+
+- JSON everywhere, with the proto3 JSON names of A2A (`taskId`, `contextId`, `messageId`). Ids are UUIDv7 strings. Times are RFC 3339 in UTC.
+- Every connection is plain HTTP on a tailnet address; WireGuard encrypts it ([D01](../../../decisions/D01-networking.md)). Nothing listens outside the tailnet.
+- Every request carries `Authorization: Bearer <token>` ([D07](../../../decisions/D07-auth.md)). A missing or wrong token gets HTTP 401 and nothing else.
+- Our extensions use URNs: `urn:neohar:ext:<name>:v1`. A field we add to an A2A object goes in its `metadata` under a `neohar.` key.
+
+## 2. Connections
+
+| From | To | Endpoint | Protocol |
+|---|---|---|---|
+| server, node | node | `http://<node>:7710/a2a` | A2A JSON-RPC 2.0 |
+| anyone | node | `http://<node>:7710/.well-known/agent-card.json` | A2A public card (GET) |
+| node | server | `http://pi:7700/push/<node-id>` | A2A push notification (POST of a `StreamResponse`): every event of every task |
+| node | node | `http://<node>:7710/push` | A2A push notification: the events of a child task to the parent's node |
+| node | server | `http://pi:7700/registry` | JSON-RPC 2.0: the card registry for agents (section 9) |
+| app | server | `ws://pi:7700/app` | JSON-RPC 2.0 over one WebSocket (section 11) |
+| agent | its node | stdio of `nh mcp --task <taskId>` | MCP (section 9) |
+
+`<node>` is the tailnet name of the device (`pi`, `mac-1`, `mac-2`, `win`). The Pi runs the server on 7700 and its node on 7710.
+
+### Tokens (manual at first)
+
+| File | Holds |
+|---|---|
+| `server.toml` on `pi` | one token per node and per app; the server's own token for calls to nodes |
+| `node.toml` on each device | the node's id, its token (which the server and other nodes send to it), the server's URL and token, and the tokens of the other nodes it may call |
+
+Nikodem makes the tokens (`nh token new`) and copies them by hand. The server rejects a push whose `<node-id>` does not match the token.
+
+## 3. The node card
+
+The node builds its card from `node.toml` and from detection ([architecture](../../02_architecture/output/architecture.md), "Node cards and discovery"). The public card:
+
+```json
+{
+  "name": "win",
+  "description": "Windows PC with an RTX GPU. Unity and game builds, Windows-only tools.",
+  "version": "2026-12-15T10:02:11Z#a1b2c3",
+  "supportedInterfaces": [{"url": "http://win:7710/a2a", "protocolBinding": "JSONRPC", "protocolVersion": "1.0"}],
+  "capabilities": {
+    "streaming": false,
+    "pushNotifications": true,
+    "extendedAgentCard": true,
+    "extensions": [
+      {"uri": "urn:neohar:ext:events:v1", "required": false},
+      {"uri": "urn:neohar:ext:question:v1", "required": false},
+      {"uri": "urn:neohar:ext:task:v1", "required": true},
+      {"uri": "urn:neohar:ext:harnesses:v1", "params": {"harnesses": [
+        {"id": "claude", "version": "2.1.310", "signedIn": true},
+        {"id": "codex", "version": "0.99.0", "signedIn": true},
+        {"id": "gemini", "cli": "agy", "version": "1.6.0", "signedIn": true, "mcp": false}
+      ]}}
+    ]
+  },
+  "securitySchemes": {"bearer": {"httpAuthSecurityScheme": {"scheme": "Bearer"}}},
+  "securityRequirements": [{"schemes": {"bearer": {}}}],
+  "defaultInputModes": ["text/plain"],
+  "defaultOutputModes": ["text/plain", "application/json"],
+  "skills": [
+    {"id": "unity-build", "name": "Unity builds", "description": "Build and test the Unity projects.",
+     "tags": ["unity", "gpu", "windows"], "examples": ["Build the game for Windows and run the play-mode tests"]}
+  ]
+}
+```
+
+`version` is the time of the last change and a short hash of the card; the server stores a card only when the hash changes. The extended card (`GetExtendedAgentCard`, token needed) adds these extensions to `capabilities.extensions`:
+
+| URI | `params` |
+|---|---|
+| `urn:neohar:ext:projects:v1` | `projects: [{id, path, description}]`. The allowlist: a task runs only in one of these paths. |
+| `urn:neohar:ext:tools:v1` | `tools: [{name, version}]`, detected plus the extra names of `node.toml` |
+| `urn:neohar:ext:device:v1` | `{os, arch, cpu, memoryGb, gpu}` |
+| `urn:neohar:ext:profiles:v1` | `profiles: ["read-only", "edit-in-folder", "full"]` |
+
+### `node.toml`
+
+```toml
+id = "win"
+description = "Windows PC with an RTX GPU. Unity and game builds, Windows-only tools."
+listen = "win:7710"
+token = "nh_..."                      # what callers send to this node
+
+[server]
+url = "http://pi:7700"
+token = "nh_..."                      # what this node sends to the server
+
+[peers]                               # tokens for node-to-node delegation
+pi = "nh_..."
+mac-1 = "nh_..."
+
+[[skills]]
+id = "unity-build"
+name = "Unity builds"
+description = "Build and test the Unity projects."
+tags = ["unity", "gpu", "windows"]
+examples = ["Build the game for Windows and run the play-mode tests"]
+
+[[projects]]
+id = "game"
+path = 'C:\dev\game'
+description = "The Unity game"
+
+[tools]
+extra = ["unity"]
+
+[profiles]
+default = "edit-in-folder"
+allowed = ["read-only", "edit-in-folder", "full"]
+
+[delegation]
+max_depth = 2
+```
+
+## 4. Tasks
+
+### What a new task carries (`urn:neohar:ext:task:v1`)
+
+A task starts with `SendMessage` whose `message` has no `taskId`. The node reads these keys from `message.metadata`:
+
+| Key | Type | Required | Meaning |
+|---|---|---|---|
+| `neohar.harness` | `"claude" \| "codex" \| "gemini" \| "any"` | yes | `any`: the node picks a signed-in harness |
+| `neohar.project` | string | yes, except for `read-only` | a project id from the node's card; a `read-only` task with no project may read every project path |
+| `neohar.profile` | string | no | a permission profile; default from `node.toml` |
+| `neohar.origin` | `{kind: "app" \| "node", id}` | yes | who asked: an app id or `<node>/<taskId>` |
+| `neohar.parentTaskId` | string | no | for a delegation: `<node>/<taskId>` of the parent |
+| `neohar.depth` | int | no | 0 for a task from an app; the parent's depth + 1 for a delegation |
+| `neohar.title` | string | no | a short title for the apps; else the node makes one from the prompt |
+
+The text parts of the message are the prompt. The node pushes every event to the server anyway (section 8), so a task from the server has no `configuration.taskPushNotificationConfig`. A delegation names the parent's node there: `{url: "http://<parent-node>:7710/push", token: <random per task>}`. `configuration.returnImmediately` is `true`: the node answers with the `Task` in `SUBMITTED` at once and runs it in the background.
+
+The node rejects the task (state `REJECTED`, reason in `status.message`) when the project is not in its card, the harness is not signed in, the profile is not allowed, or `depth` is more than `max_depth`.
+
+### States
+
+| A2A state | `neohar.reason` in `status.message.metadata` | Meaning |
+|---|---|---|
+| `TASK_STATE_SUBMITTED` | - | accepted, not started |
+| `TASK_STATE_WORKING` | - | the harness runs a turn |
+| `TASK_STATE_WORKING` | `usage_limit` (+ `neohar.until`) | the subscription is at its limit; the node resumes after `until` |
+| `TASK_STATE_INPUT_REQUIRED` | `question` | an agent question waits for a person ([D05](../../../decisions/D05-runner-abstraction.md)) |
+| `TASK_STATE_INPUT_REQUIRED` | `waiting_for_child` (+ `neohar.childTaskId`) | a delegation is running; no answer from a person is expected |
+| `TASK_STATE_COMPLETED` | - | done; the result artifact exists |
+| `TASK_STATE_FAILED` | `harness_error`, `node_restart`, `no_session` | ended with an error |
+| `TASK_STATE_CANCELED` | - | cancelled by a person (`CancelTask`) |
+| `TASK_STATE_REJECTED` | `bad_project`, `bad_harness`, `bad_profile`, `too_deep` | refused at start |
+
+```mermaid
+stateDiagram-v2
+  [*] --> SUBMITTED
+  SUBMITTED --> REJECTED
+  SUBMITTED --> WORKING
+  WORKING --> WORKING: progress / usage_limit
+  WORKING --> INPUT_REQUIRED: question / waiting_for_child
+  INPUT_REQUIRED --> WORKING: answer / child result
+  WORKING --> COMPLETED
+  WORKING --> FAILED
+  SUBMITTED --> CANCELED
+  WORKING --> CANCELED
+  INPUT_REQUIRED --> CANCELED
+  FAILED --> WORKING: retry
+```
+
+`FAILED --> WORKING` is ours (A2A treats `FAILED` as final): a retry is a `SendMessage` to the same `taskId` with `neohar.retry = true`, and the node resumes the harness session. Clients that do not know the extension never see it.
+
+### Progress
+
+A `TaskStatusUpdateEvent` in `WORKING` whose `status.message` has one text part of at most 200 characters ("Running the tests (3 of 5 failed)"). The node sends at most one every 5 seconds per task and drops the ones between.
+
+### Result
+
+At `COMPLETED` the task has one artifact with `name: "result"`:
+
+| Part | Content |
+|---|---|
+| text | the summary: the harness's final message |
+| data | `{"changedFiles": [{"path", "change": "added" \| "modified" \| "deleted"}], "harness": "claude", "usage": {...}, "turns": 4}` |
+
+`usage` is what the harness reports, for information only: no limits ([vision.md](../../../_shared/vision.md)).
+
+## 5. A2A methods in use
+
+| Method | Caller | Use |
+|---|---|---|
+| `SendMessage` | server, node | start a task; answer a question; send an agent message; retry |
+| `GetTask` | server, app (via server) | read one task with its history |
+| `ListTasks` | server | full resync of a node (`statusTimestampAfter`, pages) |
+| `CancelTask` | server | cancel from an app; the node kills the harness process tree |
+| `GetExtendedAgentCard` | server, node | read projects, tools, device and profiles |
+
+`SendStreamingMessage` and `SubscribeToTask` are not used: no streaming ([vision.md](../../../_shared/vision.md)). Error replies use the A2A JSON-RPC errors (for example `TaskNotFoundError`); ours are in section 12.
+
+## 6. Questions and answers (`urn:neohar:ext:question:v1`)
+
+**A question** is a `TaskStatusUpdateEvent` to `INPUT_REQUIRED` whose `status.message` has:
+- a text part: the question as the agent wrote it;
+- a data part: `{"questionId", "options": ["...", "..."] | null, "askedAt"}`;
+- `metadata`: `{"neohar.reason": "question"}`.
+
+**An answer** is `SendMessage` with the same `taskId` and `contextId`, `role: ROLE_USER`, a text part with the answer, and `metadata: {"neohar.questionId": "...", "neohar.answeredBy": "<app id>"}`. The node:
+1. ignores a `messageId` it has seen (returns the task as it is);
+2. returns `neohar.already_answered` (section 12) when the question has an answer;
+3. else stores the answer, sets `WORKING`, and resumes the harness with the answer as the prompt.
+
+## 7. Messages between agents
+
+`send_message(taskRef, text)` from an agent becomes `SendMessage` to the node that owns the task, with `taskId` set, `role: ROLE_AGENT`, and `metadata: {"neohar.kind": "agent_message", "neohar.from": "<node>/<taskId>"}`. The receiving node stores it in the task's inbox and adds every unread inbox message to the prompt of the next resume. It never interrupts a running turn and never changes the state.
+
+## 8. Sync (`urn:neohar:ext:events:v1`, [D09](../../../decisions/D09-sync-and-recovery.md))
+
+**Push.** For every event in its log, the node POSTs the A2A `StreamResponse` (`statusUpdate` or `artifactUpdate`) to `http://pi:7700/push/<node-id>` with its bearer token, whatever push config the task has. If the task has a push config (a delegation), the node also POSTs the event there with the config's token in the `X-A2A-Notification-Token` header (check the header name against the spec in slice 1). The event's `metadata` carries `{"neohar.seq": 1234, "neohar.nodeId": "win"}`. The server answers 204 after it stored the event; anything else leaves the event unpushed and the node retries.
+
+**Card push.** When its card hash changes, the node POSTs `{"kind": "card", "card": <extended card>}` to `http://pi:7700/push/<node-id>`.
+
+**Catch-up.** The server calls this method on the node:
+
+```json
+{"jsonrpc": "2.0", "id": 1, "method": "neohar/GetEvents", "params": {"afterSeq": 1200, "pageSize": 500}}
+```
+
+Result: `{"events": [{"seq", "taskId", "event": <StreamResponse>}], "lastSeq": 1234}`. The server calls it when a pushed `seq` is not `last + 1`, when a node comes back online, and at its own start. If the node's log no longer has `afterSeq + 1`, it returns `neohar.cursor_too_old` and the server runs a full resync with `ListTasks`.
+
+**Outbox.** The server keeps every `SendMessage` it could not deliver. It retries after 5 s, doubling up to 5 min, without limit, and at once when the node pushes anything. The `messageId` stays the same on every retry.
+
+**Liveness.** The server calls `GET /.well-known/agent-card.json` on each node every 30 s. Three failures in a row mark the node offline.
+
+## 9. Agent tools (MCP) and the registry
+
+Each harness gets the MCP server `nh mcp --task <taskId>` (stdio), which talks to its node over a local socket. For `agy`, if MCP cannot load, the adapter uses `--json-schema` instead (section 10).
+
+| Tool | Input | Output | Does |
+|---|---|---|---|
+| `report_progress` | `{text}` | `ok` | a progress event (section 4) |
+| `ask_question` | `{text, options?}` | "Question sent. End your turn now." | section 6 |
+| `find_nodes` | `{tags?}` | `[{node, description, skills: [{id, name, tags}], harnesses, online, busy}]` | reads the server registry |
+| `get_node_card` | `{node}` | the extended card | reads the server registry |
+| `delegate_task` | `{node, prompt, project, harness?, profile?}` | "Delegated as <node>/<taskId>. End your turn now." | `SendMessage` to that node (section 4) with `depth + 1`; parent goes to `INPUT_REQUIRED` / `waiting_for_child` |
+| `ask_node` | `{node, question}` | same as `delegate_task` | a delegation with `profile: "read-only"` and no project; the child's result text comes back as the answer |
+| `send_message` | `{task: "<node>/<taskId>", text}` | `ok` | section 7 |
+
+The registry endpoint on the server (`/registry`, JSON-RPC, node token) has two methods: `registry.find({tags?})` and `registry.card({node})`. The node caches the last answer and uses it when the server is down.
+
+**Child result back to the parent.** Two paths, so a sleeping parent node loses nothing:
+1. Fast path: the parent's node names its own `/push` endpoint in the delegation's `taskPushNotificationConfig`. The child's node posts the child's events there once each, best effort, with no retry.
+2. Sure path: when the server's replica shows a child in a final state whose parent is still `INPUT_REQUIRED` / `waiting_for_child` for it, the server puts `SendMessage(taskId: parent, metadata: {"neohar.kind": "child_result", "neohar.childTaskId"})` with the child's result text in its outbox for the parent's node (section 8).
+
+The parent's node acts on the first of the two and ignores the other (same `childTaskId`). It resumes the parent with: "Delegated task <ref> ended with <state>: <result text>".
+
+## 10. Harness adapters
+
+| Runner event | `claude -p --output-format stream-json` | `codex exec --json` | `agy -p --output-format stream-json` |
+|---|---|---|---|
+| session id | `session_id` of `system/init` | `thread.started` | `conversation_id` of `init` |
+| progress | the node's `report_progress` tool; else a tool use every 30 s as "Using <tool>" | `report_progress`; else `item.*` of type command or file change | `report_progress` if MCP loads; else `step_update` of type `tool` |
+| question | the `ask_question` tool call | the `ask_question` tool call | `ask_question`, or `structured_output.status == "question"` |
+| done | `result` message, success | `turn.completed` | `result` with `status: SUCCESS` (and `structured_output.status == "done"` in the fallback) |
+| failed | `result` with an error, or exit code not 0 | `turn.failed`, `error` | `status` `ERROR`, `INVALID`, or exit code not 0 |
+| usage limit | an error of type `rate_limit` | the rate-limit error of `turn.failed` (check the text in slice work) | the quota error (check in slice work) |
+| resume | `--resume <id>` | `codex exec resume <id>` | `--conversation <id>` |
+| profile to flags | `read-only`: `--permission-mode dontAsk` with read tools only; `edit-in-folder`: `acceptEdits`; `full`: `auto` | `read-only`: default sandbox; `edit-in-folder`: `--sandbox workspace-write`; `full`: `--sandbox danger-full-access` | `read-only`: `--sandbox`; `edit-in-folder`: default `auto` mode; `full`: `--dangerously-skip-permissions` |
+
+Every run gets the rule text: "When you need a person, call ask_question and then end your turn. When you delegate, end your turn after delegate_task." The changed files of the result come from `git status` in the project after the run, not from the harness.
+
+## 11. App API (server only)
+
+JSON-RPC 2.0 over `ws://pi:7700/app`; the first frame is `{"method": "hello", "params": {"token", "appId", "version"}}`.
+
+| Method | Params | Result |
+|---|---|---|
+| `nodes.list` | - | `[{node, description, online, busy, harnesses, cardVersion}]` |
+| `nodes.card` | `{node}` | the extended card |
+| `tasks.list` | `{node?, state?, rootOnly?, cursor?}` | a page of task rows, newest first, sorted by the server |
+| `tasks.get` | `{node, taskId}` | the task with history, artifacts, children and open question |
+| `tasks.create` | `{node, prompt, project, harness, profile?, title?}` | `{node, taskId}` (the server sends `SendMessage`, or queues it) |
+| `tasks.answer` | `{node, taskId, questionId, text}` | `{delivery: "queued" \| "delivered" \| "already_answered"}` |
+| `tasks.cancel` | `{node, taskId}` | `{delivery}` |
+| `tasks.retry` | `{node, taskId, text?}` | `{delivery}` |
+| `subscribe` | `{topics: ["nodes", "tasks", "task:<node>/<taskId>"]}` | `ok` |
+| `push.register` | `{apnsToken, platform: "ios" \| "macos"}` | `ok`. Later, with the native apps ([D11](../../../decisions/D11-terminal-ui-first.md)) |
+
+Server notifications: `{"method": "changed", "params": {"topic", "id", "version"}}`. The app then reads what changed; the server sends no partial state. Each `tasks.*` write carries a client `requestId`; a repeat returns the first answer.
+
+**APNs** (with the native apps, [D11](../../../decisions/D11-terminal-ui-first.md)) goes to every registered device for: a new question, a task that ended (`COMPLETED`, `FAILED`, `REJECTED`), and a node that stayed offline with tasks in the outbox for more than one hour.
+
+## 12. Error codes (ours)
+
+| Code | Name | When |
+|---|---|---|
+| -32050 | `neohar.already_answered` | an answer to a question that has one |
+| -32051 | `neohar.cursor_too_old` | `neohar/GetEvents` with a cursor before the log start |
+| -32052 | `neohar.node_offline` | an app call that needs the node now (none in v1; `tasks.*` queue instead) |
+| -32053 | `neohar.not_allowed` | a project, profile or harness that the card does not allow |
