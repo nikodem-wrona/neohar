@@ -20,6 +20,7 @@ ignore = [
   { id = "RUSTSEC-2026-0370", reason = "zvariant: in Cargo.lock only, through keepawake on Linux, which neohar does not build" },
   { id = "RUSTSEC-2026-0371", reason = "zbus_names: in Cargo.lock only, through keepawake on Linux, which neohar does not build" },
   { id = "RUSTSEC-2026-0372", reason = "zvariant_derive: in Cargo.lock only, through keepawake on Linux, which neohar does not build" },
+  { id = "RUSTSEC-2026-0374", reason = "basic-toml is unmaintained: only uniffi-bindgen uses it (through askama), to write the Swift bindings at build time; no binary of neohar has it" },
 ]
 
 [licenses]
@@ -33,6 +34,10 @@ allow = [
   "Zlib",
   "Unicode-3.0",
   "MPL-2.0",
+]
+# The code generator of uniffi-bindgen (apps/apple/build.sh) only.
+exceptions = [
+  { crate = "target-lexicon", allow = ["Apache-2.0 WITH LLVM-exception"] },
 ]
 
 [bans]

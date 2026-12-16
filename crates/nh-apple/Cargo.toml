@@ -1,0 +1,39 @@
+[package]
+name = "nh-apple"
+description = "The app API client for the native apps on macOS and iOS: nh-client behind UniFFI"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[lib]
+# `staticlib` goes into the Swift package; `cdylib` is only for `uniffi-bindgen`, which reads
+# the interface from the library.
+crate-type = ["lib", "staticlib", "cdylib"]
+
+[[bin]]
+name = "uniffi-bindgen"
+required-features = ["bindgen"]
+
+[features]
+# The `uniffi-bindgen` binary that writes the Swift bindings (apps/apple/build.sh).
+bindgen = ["uniffi/cli"]
+
+[dependencies]
+nh-a2a.workspace = true
+nh-client.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+toml.workspace = true
+serde.workspace = true
+uniffi.workspace = true
+
+[dev-dependencies]
+futures-util.workspace = true
+tokio-tungstenite.workspace = true
