@@ -286,7 +286,7 @@ pub fn detail_lines(detail: &TaskDetail) -> Vec<Line<'static>> {
 }
 
 fn draw_card(frame: &mut Frame, app: &App, card: &nh_a2a::types::AgentCard, area: Rect) {
-    let lines: Vec<Line> = crate::cli::card_lines(card)
+    let lines: Vec<Line> = nh_client::card_lines(card)
         .into_iter()
         .map(Line::raw)
         .collect();

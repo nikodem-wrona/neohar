@@ -1,6 +1,8 @@
 //! The client of the app API (protocol section 11): one WebSocket to the server, JSON-RPC
 //! calls, and the `changed` notifications of the subscribed topics.
 
+mod card;
+
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -16,6 +18,8 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 use tokio::sync::{mpsc, oneshot};
 use tokio_tungstenite::tungstenite::Message as WsMessage;
+
+pub use card::card_lines;
 
 /// The errors of the client.
 #[derive(Debug, thiserror::Error)]
@@ -39,7 +43,7 @@ type Pending = Arc<Mutex<HashMap<u64, oneshot::Sender<rpc::Response>>>>;
 pub struct Client {
     out: mpsc::UnboundedSender<String>,
     pending: Pending,
-    changes: mpsc::UnboundedReceiver<Changed>,
+    changes: Option<mpsc::UnboundedReceiver<Changed>>,
     next_id: AtomicU64,
     welcome: Welcome,
     closed: Arc<AtomicBool>,
@@ -114,7 +118,7 @@ impl Client {
         let mut client = Self {
             out,
             pending,
-            changes,
+            changes: Some(changes),
             next_id: AtomicU64::new(1),
             welcome: Welcome {
                 server_version: String::new(),
@@ -222,8 +226,18 @@ impl Client {
         Ok(())
     }
 
-    /// The next `changed` notification, or `None` when the connection closed.
+    /// The next `changed` notification, or `None` when the connection closed (or when
+    /// [`Client::take_changes`] took the notifications).
     pub async fn next_change(&mut self) -> Option<Changed> {
-        self.changes.recv().await
+        match &mut self.changes {
+            Some(changes) => changes.recv().await,
+            None => None,
+        }
+    }
+
+    /// Takes the `changed` notifications out of the client, so that one task can read them
+    /// while others share the client for calls. The receiver ends when the connection closes.
+    pub fn take_changes(&mut self) -> Option<mpsc::UnboundedReceiver<Changed>> {
+        self.changes.take()
     }
 }
