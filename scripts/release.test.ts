@@ -43,10 +43,7 @@ The first release.
 describe('version files', () => {
   it('finds every file of the repository and reads one version from each', () => {
     const files = versionFiles(root);
-    expect(files[0]).toBe('Cargo.toml');
-    expect(files).toContain('apps/desktop/src-tauri/tauri.conf.json');
-    expect(files).toContain('packages/ui/package.json');
-    expect(files).toContain('website/package.json');
+    expect(files).toEqual(['Cargo.toml', 'Cargo.lock']);
     const version = (
       Bun.TOML.parse(readFileSync(join(root, 'Cargo.toml'), 'utf8')) as {
         workspace: { package: { version: string } };

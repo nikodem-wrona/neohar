@@ -1,8 +1,0 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<!-- The glyph of the menu bar: the n of the app icon with its dot. It is a template image, black
-     and alpha only, so macOS tints it for the menu bar: it has no green. `rsvg-convert -w 44 -h 44
-     tray.svg -o tray.png` makes the PNG that the app embeds. -->
-<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 22 22">
-  <path d="M6 18V11a5 5 0 0 1 10 0v7" fill="none" stroke="#000000" stroke-width="2.6" stroke-linecap="round"/>
-  <circle cx="17" cy="4.5" r="2.2" fill="#000000"/>
-</svg>

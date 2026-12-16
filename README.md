@@ -1,241 +1,181 @@
-<div align="center">
-
-<img src="apps/desktop/src-tauri/icons/128x128@2x.png" width="112" height="112" alt="The neohar icon">
-
 # neohar
 
-**One desktop workspace to supervise Claude Code and Codex.**
-
-Your agents continue to run when the app quits. Their requests come to you, also when you do not look.
+**A personal agent swarm.** A node on each of your devices runs coding agents on your own subscriptions. A small server on a Raspberry Pi keeps track of every task. You send work to any device and read the result from any device.
 
 [![CI](https://github.com/nikodem-wrona/neohar/actions/workflows/ci.yml/badge.svg)](https://github.com/nikodem-wrona/neohar/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/nikodem-wrona/neohar)](https://github.com/nikodem-wrona/neohar/releases/latest)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
-![Platform: macOS](https://img.shields.io/badge/platform-macOS-lightgrey.svg)
-![Harnesses: Claude Code and Codex](https://img.shields.io/badge/harnesses-Claude%20Code%20%7C%20Codex-8a63d2.svg)
 
-[Install](#install) · [Quick start](#quick-start) · [How it works](#how-it-works) · [Documentation](#documentation) · [Contributing](CONTRIBUTING.md)
+> neohar is a rebuild. Version 2.1.0 was a desktop app that supervised agent panes on one Mac; its code is in the tag `v2.1.0`. The new system is built in slices. The design and the plan are in [`rebuild/`](rebuild/AGENTS.md).
 
-</div>
+## What works now (slice 1)
 
-<!--
-  Screenshot: put a PNG of the window (the board, a card, an approval answered from a notification)
-  in website/static/img/screenshot.png. Then replace this comment with the line below.
-  <p align="center"><img src="website/static/img/screenshot.png" alt="The neohar window with three agents on the board and an approval card in the Inbox"></p>
--->
+From a terminal, send a task to the node on a device. The node runs Claude Code in a project folder of that device. The CLI shows the state, the progress lines and the result with the changed files. The server can stop in the middle of a task: the node keeps every event, and the server gets them back when it starts again.
 
-## Why neohar
+```console
+$ nh task new --node mac-1 --project neohar "Add a CONTRIBUTORS file"
+mac-1/01a27a6e-9264-7116-ab5c-b5fae785acc1  Add a CONTRIBUTORS file  (neohar, claude)
+15:59:56  SUBMITTED
+15:59:56  WORKING
+          Using Write (CONTRIBUTORS)
+16:00:41  COMPLETED
 
-When you run many coding agents at the same time, these problems occur:
+Result:
+Added a CONTRIBUTORS file.
 
-| Problem | What neohar does |
-|---|---|
-| Each agent is in a different terminal. You must look at each one to know what it does. | The **board** shows a strip for each agent: its state, its work and its cost. |
-| An agent stops to ask for an approval, and you do not see the request. | neohar **holds the request** and shows a card, a notification and a count in the Dock. You can answer from the phone too. |
-| An agent stops when its terminal closes or the terminal app quits. | A small **holder process** owns each pane. Quit, crash or update the app, and the agents continue to run. |
-| You do not know if your answer arrived. | Each answer has a **delivery record**: `delivered`, `resolved_elsewhere`, `delivery_unknown` or `delivery_failed`. |
-
-neohar is not a new agent and not a new terminal. You use the real `claude` and `codex` CLIs, in real terminal panes, with their own dialogs. neohar adds the supervision.
-
-## Features
-
-**Supervise**
-
-- **The board.** A strip for each agent shows a badge, the state (`WORK`, `WAIT`, `IDLE`, `DONE`, `ERR`, `RATE`, `END`), the work and the cost. The left edge is green when the agent works, amber when it waits for you and red after an error.
-- **State from the harness.** The hooks of Claude Code and Codex give the state. neohar reads the screen only when no hook is available, and each state shows its source and its confidence.
-- **The Timeline.** The turns, the tool calls, the tokens and the cost of the agent in the focused pane.
-
-**Answer**
-
-- **Approvals that wait for you.** When you do not look at a pane, neohar holds its approval. It shows the approval as a card in the Inbox, a tray entry and a native notification. When you click into the pane, the harness shows its own dialog.
-- **Policy rules.** A rule in `config.toml` allows or denies a command before a person is asked. `nh policy suggest` proposes rules for the approvals that you always allow.
-- **Every way in.** Answer from a card, a notification, the phone or the CLI. neohar records what occurred to each answer.
-
-**Work**
-
-- **Workspaces, tabs and panes.** Split, float or pop out panes. The Rust core parses the terminal output and the window draws it with WebGL2.
-- **Files, Changes and Git.** The Files tab shows the folder of the focused pane. The Changes tab shows its git changes and diffs. The Git view shows the worktrees, branches, changes and history of its repository, with the agents in each worktree. It can switch the branch, fetch and pull.
-
-**Reach**
-
-- **Remote machines.** The app connects over ssh to an `nh daemon` on another Mac and shows its panes next to your local panes.
-- **The phone.** Pair a phone over Tailscale. It shows the desk, answers requests and gets a push when an agent needs you and no desktop window has the focus.
-- **The `nh` CLI and the API.** The CLI uses the same JSON-RPC methods as the app. A script can do all that the window does.
+Changed files:
+  added     CONTRIBUTORS
+```
 
 ## How it works
 
-```mermaid
-flowchart LR
-  subgraph app["neohar.app (Tauri)"]
-    core["nh-core (Rust library)"]
-    webview["Webview: React UI + WebGL2"]
-    core -- "projections, frames" --> webview
-    webview -- "commands (JSON-RPC)" --> core
-  end
-  subgraph holders["one per pane"]
-    h1["nh hold"] --> p1["claude"]
-    h2["nh hold"] --> p2["codex"]
-    h3["nh hold"] --> p3["zsh"]
-  end
-  core <-- "unix sockets" --> h1
-  core <--> h2
-  core <--> h3
-  p1 -. "hooks" .-> shim["nh hook"]
-  p2 -. "hooks" .-> shim
-  shim --> core
-  cli["nh (CLI)"] -- "JSON-RPC" --> core
-  core --- db[("SQLite: state + event outbox")]
+```
+ nh CLI ──app API (WebSocket)──▶ nh server (pi) ──A2A SendMessage──▶ nh node (mac-1) ──▶ claude -p
+                                      ▲                                   │
+                                      └────── A2A push, events with seq ──┘
 ```
 
-- **Holders are the durability core.** One `nh hold` process owns the PTY of each pane and keeps its output in a journal. When the app starts again, it restores each screen from a snapshot and the journal.
-- **One core, one truth.** The core is a Rust library with a single command bus into a state actor. Each change is one SQLite transaction that updates the state and adds events.
-- **A thin window.** The terminal parser, the selection and the keyboard encoding are in Rust. The webview gets binary frames, decodes them with WASM and paints them. It keeps no business state.
-- **Hooks with a budget.** Claude Code and Codex call `nh hook`, a small shim with a budget of 5 ms. The shim holds an approval until you answer, or lets it go to the dialog of the harness.
+- **The node** (`nh node`) is an [A2A](https://a2a-protocol.org) server. It owns its tasks: it keeps each change in a local SQLite log with a sequence number, and pushes every event to the server. It runs a task only in a project folder of its `node.toml`.
+- **The server** (`nh server`) keeps the registry of nodes, a replica of every task and an outbox. When a push is missing, or when it starts, it pulls the events that it does not have from the node.
+- **The CLI** (`nh task`, `nh nodes`) talks only to the server.
+- **The tailnet** is the outer wall: each part listens on its Tailscale address only, and each request carries a bearer token.
 
-[Architecture](website/docs/architecture/overview.md) gives the full design.
+## Set up
 
-## Status
+You need [Tailscale](https://tailscale.com) on each device, and Claude Code or Codex (or both) signed in on each node. The node finds `claude` and `codex` on the `PATH`; `[harnesses]` in `node.toml` can give other paths. Do not set `ANTHROPIC_API_KEY` or `CODEX_API_KEY`: the harnesses use the subscriptions.
 
-| Item | Status |
+1. Get `nh` on each device: download it from the [releases](https://github.com/nikodem-wrona/neohar/releases) (macOS arm64, Windows x64, Linux arm64), or build it: `mise install && mise run build:nh` (the binary is `target/release/nh`). On macOS, run `xattr -d com.apple.quarantine nh` after a download from a browser.
+2. Make one token for each link: `nh token new`.
+3. On the Pi, write `~/.config/neohar/server.toml`:
+
+   ```toml
+   listen = "tailnet:7700"
+
+   [[nodes]]
+   id = "mac-1"
+   url = "http://mac-1:7710"
+   token = "nh_..."        # what mac-1 sends to the server
+   call_token = "nh_..."   # what the server sends to mac-1
+
+   [[apps]]
+   id = "cli-mac-1"
+   token = "nh_..."        # what the CLI sends to the server
+   ```
+
+4. On the Mac, write `~/.config/neohar/node.toml`:
+
+   ```toml
+   id = "mac-1"
+   description = "Main MacBook"
+   listen = "tailnet:7710"
+   token = "nh_..."        # the call_token of server.toml
+
+   [server]
+   url = "http://pi:7700"
+   token = "nh_..."        # the token of [[nodes]] mac-1 in server.toml
+
+   [[projects]]
+   id = "neohar"
+   path = "/Users/you/code/neohar"
+   description = "This repository"
+   ```
+
+   A task with no project goes to the default project. Set it with `default_project = "neohar"` above `[server]`. When the node has one project only, that project is the default.
+
+   Tell the swarm what the device can do. Agents read this with `find_nodes` and `get_node_card`. The node also finds its tools (git, python3, node, cargo, docker and others) and its hardware (OS, CPU, memory, GPU) by itself:
+
+   ```toml
+   [[skills]]
+   id = "unity-build"
+   name = "Unity builds"
+   description = "Build and test the Unity game."
+   tags = ["unity", "gpu"]
+
+   [tools]
+   extra = ["unity"]       # tools that the node cannot find by itself
+   ```
+
+5. On the Mac, write `~/.config/neohar/cli.toml`:
+
+   ```toml
+   server = "ws://pi:7700/app"
+   token = "nh_..."        # the token of [[apps]] in server.toml
+   app_id = "cli-mac-1"
+   ```
+
+6. Start `nh server` on the Pi and `nh node` on the Mac. `nh nodes` shows `mac-1 online`.
+7. For a second Mac, the Windows PC or a node on the Pi, add a `[[nodes]]` entry with its own tokens to `server.toml` and write its `node.toml` the same way. On Windows the files are in `%APPDATA%\neohar` and the data in `%LOCALAPPDATA%\neohar`; use single quotes for Windows paths in TOML (`path = 'C:\dev\game'`).
+
+   Let agents give work to each other: in the `node.toml` of each node, put the tokens of the nodes that it may call. An agent then uses `delegate_task`, `ask_node` and `send_message`, and gets the result of a sub-task as its next prompt, also when its own device slept in the meantime. `[delegation] max_depth` (default 2) limits a chain of delegations.
+
+   To use Gemini, install the Antigravity CLI (`agy`) on the device and sign in once with `agy`. The node finds it as the harness `gemini`. Read the Antigravity terms first: neohar starts the unmodified `agy -p` for one person, which the terms of 2026-12-01 allow as reported, but Google can suspend Antigravity access. `agy` has no read-only mode, so a `gemini` task needs `edit-in-folder` or `full`. A Gemini agent asks its questions in its answer; for the other node tools, add `neohar` to `~/.gemini/config/mcp_config.json` and set `gemini_mcp = true` in `[harnesses]`:
+
+   ```json
+   {"mcpServers": {"neohar": {"command": "nh", "args": ["mcp"]}}}
+   ```
+
+   ```toml
+   [peers]
+   pi = "nh_..."           # the token of pi (its `token` in its node.toml)
+   win = "nh_..."
+   ```
+   An agent with no person at its terminal asks you when it needs a permission, for example to run `open -a Steam`. The task shows `INPUT_REQUIRED` with the command. In `nh tui`, press `y` to allow, `A` to always allow it in this project, or `n` to deny. With the CLI, answer `1`, `2` or `3`. The agent waits up to 10 minutes for you; then it stops its turn, and your answer starts it again. To allow commands with no question, give rules in `node.toml`. A rule is `Tool` or `Tool(pattern)`, and `*` stands for any text:
+
+   ```toml
+   [profiles]
+   allowed = ["edit-in-folder", "desktop"]
+
+   [[profiles.custom]]
+   id = "desktop"          # use it with --profile desktop
+   base = "edit-in-folder"
+   allow = ["Bash(open -a *)"]
+
+   [permissions]
+   wait_secs = 600         # how long an agent waits for your answer
+   ```
+
+   A project can have rules too: `allow = ["Bash(cargo *)"]` in its `[[projects]]` entry. A rule with `*` never allows a command that has `;`, `&`, `|` or a redirect. Codex cannot send its questions out of its sandbox, so a Codex agent asks with the tool `request_command`, and the node runs the command when you allow it.
+8. Start each part with the session and again after a crash: `nh service install server` on the Pi, `nh service install node` on each node. This writes a launchd agent (macOS), a systemd user service (Linux) or a scheduled task at log-on (Windows). `nh service print node` shows the file first; `nh service uninstall node` removes it. On the Pi, also run `sudo loginctl enable-linger $USER`, so the services run without a log-in.
+9. Back up the server to a Mac: add this to `server.toml`. Each day the server sends its own tables (the nodes, the outbox, the answers) to `mac-1`, which keeps the newest seven in `backups/` of its data folder.
+
+   ```toml
+   [backup]
+   node = "mac-1"
+   ```
+
+The data is in `~/.local/share/neohar` on Linux and `~/Library/Application Support/neohar` on macOS. `NEOHAR_CONFIG_DIR` and `NEOHAR_DATA_DIR` change the folders.
+
+## When something stops
+
+- **A harness at its usage limit.** The task stays `WORKING` with the reason `usage_limit` and the time of the end of the limit. The node resumes the session at that time. A task with `--harness any` goes to a harness that is not at its limit.
+- **A node that restarts.** A task that was `WORKING` resumes its harness session with a "continue" prompt. A task with no session goes to `FAILED` (`node_restart`); `nh task retry` runs it again. A question stays open.
+- **A Mac that sleeps.** A task for it waits in the outbox of the server and runs once when the Mac is back. While a task runs, the node keeps the Mac awake (`caffeinate -i`), but a closed lid on battery still sleeps.
+- **A lost server.** Copy the newest `backups/server-*.db` from `mac-1` to the new Pi, run `nh server restore <file>`, and start the server: it reads every task back from the nodes. Without a backup, the tasks still come back, but the outbox and the delivery records of answers are lost.
+
+## Commands
+
+| Command | What it does |
 |---|---|
-| Version | The [latest release](https://github.com/nikodem-wrona/neohar/releases/latest). neohar uses Semantic Versioning, and [CHANGELOG.md](CHANGELOG.md) records each release |
-| macOS | The only tested platform, on Apple Silicon |
-| Builds | Each release has a DMG for Apple Silicon. The DMG and a build from source are ad-hoc signed and not notarized. There is no updater |
-| Linux | Not tested. The app can possibly build, but nobody verified it. Notifications are not built for Linux |
-| Windows | Not a target. The core uses Unix sockets and PTYs |
-| Claude Code | Validated: 2.1.x (recorded with 2.1.292) |
-| Codex | Validated: 0.156.x (recorded with 0.156.1) |
+| `nh server` | Runs the server. |
+| `nh node` | Runs the node of this device. |
+| `nh nodes` | Lists the nodes: online or offline, busy, harnesses. |
+| `nh nodes <node> [--json]` | Shows the card of a node: its skills, projects, tools, hardware and profiles. |
+| `nh task new --node <n> [--project <p>] <prompt>` | Sends a task and follows it to the end. With no `--project`, the task goes to the default project of the node. `--detach` prints the reference and stops. `--profile` sets `read-only`, `edit-in-folder` or `full` (the node must allow it in `[profiles]`). `--harness` sets `claude` (the default), `codex`, `gemini` or `any`. |
+| `nh task ls [--node <n>] [--state <s>]` | Lists the tasks, newest first. |
+| `nh task show <node>/<taskId> [--follow]` | Shows a task. `--follow` prints each change until the task ends. |
+| `nh task cancel <node>/<taskId>` | Cancels a task. The node kills the harness. |
+| `nh task answer <node>/<taskId> <text>` | Answers the open question or permission request of a task. A number picks an option (for a permission: 1 allow, 2 always allow, 3 deny). The agent continues. |
+| `nh task retry <node>/<taskId> [text]` | Runs a failed task again, in the same session of the harness when it has one. |
+| `nh tui` | Opens the terminal UI: the nodes, the tasks by node and state, one task with its question and result, the card of a node (Enter on a node), a new task, answer, cancel and retry. It rings the bell (and on macOS shows a notification) when a task asks a question or ends. Press `?` for the keys. |
+| `nh token new` | Prints a new token. |
 
-neohar only observes a harness version that it did not validate: it shows the state, but it does not hold or answer the requests. [`golden-coverage.toml`](crates/nh-agents/golden-coverage.toml) lists the validated versions.
+## What comes next
 
-## Install
-
-1. Download the DMG from the [latest release](https://github.com/nikodem-wrona/neohar/releases/latest).
-2. Open the DMG and drag neohar to the Applications folder.
-3. Remove the quarantine attribute of the download: `xattr -dr com.apple.quarantine /Applications/neohar.app`.
-4. Open neohar from the Applications folder, not from the DMG.
-
-Apple did not notarize the app, so without step 3 macOS refuses to open it. The DMG is for Apple Silicon. On an Intel Mac, install from source.
-
-### Install from source
-
-You need these programs:
-
-- The Xcode Command Line Tools: `xcode-select --install`.
-- git.
-- [mise](https://mise.jdx.dev). mise installs the pinned Rust, Bun and cargo tools.
-
-Run these commands:
-
-```bash
-git clone https://github.com/nikodem-wrona/neohar.git
-cd neohar
-mise install          # the pinned Rust, Bun and cargo tools
-bun install           # the packages of the webview
-mise run build:app    # target/release/bundle/macos/neohar.app, with nh inside
-mise run app:install  # copy it to ~/Applications/neohar.app
-```
-
-The build has an ad-hoc signature and is not notarized, so use it on the Mac that built it. [Install the app](website/docs/guides/install.md) tells how to update and remove it.
-
-## Quick start
-
-1. Open neohar from the Applications folder.
-2. Click **New workspace** at the bottom of the left column. You get a pane with your login shell.
-3. Put `~/.local/bin` on your `PATH`, so that your shell finds `nh`.
-4. Install the hooks of Claude Code and Codex: `nh integration install all`.
-5. Check the install: `nh doctor`.
-6. Type `claude` or `codex` in a pane.
-
-For Codex, start Codex one time and choose "Trust all and continue", so that Codex runs the new hooks. Then read [Agents and approvals](website/docs/guides/agents-and-approvals.md).
-
-### From the command line
-
-Each action of the window is also a command:
-
-```bash
-nh agent start claude --split w3:p5 --prompt "Fix the failing test" --name fix-tests
-nh agent wait fix-tests idle --timeout-ms 600000 --timeout 610
-nh agent prompt fix-tests "Now run the whole suite"
-nh policy suggest     # rules for the approvals that you gave 5 times and never denied
-```
-
-A policy rule in `config.toml` (`nh config edit`) answers an approval before it reaches you:
-
-```toml
-[[policy.rule]]
-id = "pnpm-test"
-decision = "allow"        # or "deny"
-tool = "Bash"
-command = "pnpm test:*"   # matches "pnpm test" and "pnpm test:unit", not "pnpm testing"
-reason = "tests are safe"
-```
-
-A rule is not a sandbox. An allow never matches a line with more than one command, and a deny always wins.
-
-## What leaves your Mac
-
-- **No telemetry.** neohar sends no usage data and no crash reports, and it does no update check.
-- **Web Push, only with a paired phone.** A paired phone can turn on notifications. Then the core sends encrypted pushes to the push service of the phone. The core sends pushes only to Apple, Google (FCM) and Mozilla ([`allow.rs`](crates/nh-web/src/push/allow.rs)). A push has the harness, the work of the agent and a short reason. It has no text of the agent.
-- **Tailscale, only with the phone.** `nh phone publish` runs `tailscale serve`, which puts the phone listener on your tailnet with HTTPS. neohar never runs `tailscale funnel`.
-- **ssh, only with remote machines.** The app uses the system `ssh` to connect to the machines that you put in `config.toml`.
-
-The harnesses connect to their own services. neohar does not change what Claude Code or Codex sends.
-
-## Documentation
-
-The documentation site is in [`website/`](website/).
-
-| To do this | Read |
-|---|---|
-| Use neohar | [Install the app](website/docs/guides/install.md), [Workspaces and panes](website/docs/guides/workspaces-and-panes.md), [Agents and approvals](website/docs/guides/agents-and-approvals.md) |
-| Use more | [Files, changes and Git](website/docs/guides/files-and-changes.md), [Remote machines](website/docs/guides/remote-machines.md), [The phone](website/docs/guides/phone.md), [Troubleshooting](website/docs/guides/troubleshooting.md) |
-| Learn the words | [Introduction](website/docs/intro.md) and [Concepts](website/docs/concepts.md) |
-| Understand the design | [Architecture](website/docs/architecture/overview.md), [Agents](website/docs/agents/overview.md), [Desktop app](website/docs/desktop/overview.md) |
-| Write scripts | [Command line](website/docs/reference/cli/index.md), [API](website/docs/reference/api/index.md), [Configuration](website/docs/reference/configuration/index.md) |
-| Change the code | [Setup for development](website/docs/getting-started/setup.md), [Development workflow](website/docs/getting-started/development-workflow.md), [Testing](website/docs/testing/overview.md) |
-
-## Development
-
-```bash
-mise run check      # commit messages, versions, fmt, clippy, cargo-deny, ESLint, tsc, Prettier and the generated files
-mise run test       # Rust tests (nextest), UI tests (bun test) and the install test
-mise run app:dev    # the app from the working tree, with its config and data in target/dev-run
-```
-
-| Folder | Contents |
-|---|---|
-| [`crates/`](crates/) | The Rust workspace: the core (`nh-core`), the `nh` sidecar, the holder, the wire types, the terminal engine, the adapters, the phone server |
-| [`apps/`](apps/) | The Tauri desktop app and the phone app |
-| [`packages/`](packages/) | The React UI, the transport and the WASM decoder of the frames |
-| [`tools/`](tools/) | The recorder of the harnesses, the mock model server, the test and bench tools |
-| [`website/`](website/) | The documentation site (Docusaurus) |
-
-[CONTRIBUTING.md](CONTRIBUTING.md) gives the full rules. [AGENTS.md](AGENTS.md) gives the rules for coding agents.
-
-## Scope
-
-neohar does a small number of things, and these are decided:
-
-- **An adapter in the core for each harness.** neohar has no plugin system, and an adapter outside the core cannot connect.
-- **Not a terminal emulator product.** Plain shells must work well, but the product is the supervision of agents.
-- **No Windows.** The core uses Unix sockets and PTYs.
-- **No cloud.** No cloud sandboxes, no merge queue, no planner, and no coding agent of its own.
+The native apps. See [the slices](rebuild/stages/04_slices/output/slices.md).
 
 ## Contributing
 
-Issues and pull requests are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) before you open a pull request. All persons in the project must obey the [code of conduct](CODE_OF_CONDUCT.md).
-
-Do not report a vulnerability in a public issue. [SECURITY.md](SECURITY.md) tells how to report it privately.
-
-## Acknowledgments
-
-neohar uses the work of many projects, for example [Tauri](https://tauri.app), [alacritty_terminal](https://github.com/alacritty/alacritty), [React](https://react.dev), [SQLite](https://sqlite.org) through [rusqlite](https://github.com/rusqlite/rusqlite), [Tokio](https://tokio.rs) and [postcard](https://github.com/jamesmunns/postcard). [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) gives the licenses of all the code and data of other authors in `neohar.app`.
+See [CONTRIBUTING.md](CONTRIBUTING.md) and [AGENTS.md](AGENTS.md).
 
 ## License
 
-neohar is licensed under the [Apache License 2.0](LICENSE).
-
-neohar comes with no warranty, and the authors accept no liability for its use or for the actions of your agents. Read the [terms of use](TERMS.md) before you use it.
-
-neohar is not affiliated with Anthropic or OpenAI. Claude Code and Codex are trademarks of their owners.
+[Apache License 2.0](LICENSE). See also [TERMS.md](TERMS.md).

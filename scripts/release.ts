@@ -19,22 +19,8 @@ const SEMVER = /^\d+\.\d+\.\d+$/;
 const TAG_GLOB = 'v[0-9]*.[0-9]*.[0-9]*';
 
 /** The files that hold the version, relative to the root: Cargo.toml first, as the source. */
-export function versionFiles(root: string): string[] {
-  const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as {
-    workspaces: string[];
-  };
-  const workspaces = pkg.workspaces.flatMap((pattern) => [
-    ...new Bun.Glob(`${pattern}/package.json`).scanSync({ cwd: root }),
-  ]);
-  return [
-    'Cargo.toml',
-    'Cargo.lock',
-    'bun.lock',
-    'apps/desktop/src-tauri/tauri.conf.json',
-    'package.json',
-    ...workspaces.sort(),
-    'website/package.json',
-  ];
+export function versionFiles(_root: string): string[] {
+  return ['Cargo.toml', 'Cargo.lock'];
 }
 
 const CARGO_TOML = /(\[workspace\.package\]\n(?:[^[\n].*\n|\n)*?version = ")([^"]+)(")/;
@@ -318,8 +304,9 @@ if (import.meta.main) {
       '  mise run check && mise run test',
       `  git push --atomic origin main v${next}`,
       '',
-      'The tag starts .github/workflows/release.yml. It runs CI on the tag, then it publishes',
-      'the GitHub release with the section of CHANGELOG.md.',
+      'The tag starts .github/workflows/release.yml. It runs CI on the tag, builds nh for',
+      'macOS arm64, Windows x64 and Linux arm64, then publishes the GitHub release with the',
+      'section of CHANGELOG.md and the binaries.',
       '',
       `To undo before the push: git tag -d v${next} && git reset --keep HEAD~1`,
     ].join('\n'),

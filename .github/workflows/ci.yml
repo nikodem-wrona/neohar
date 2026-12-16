@@ -1,9 +1,5 @@
-# The checks and the tests of every push to main, every pull request and every release tag, on
-# macOS: the only tested platform.
-#
-# The local suites do not run here: the harness, GPU, keyboard, browser, apps, chaos, budget and
-# remote suites. They need installed harnesses, a GPU, Playwright browsers, a display, a release
-# build on quiet hardware or a second machine. See website/docs/testing/local-suites.md.
+# The checks and the tests of every push to main and every pull request, on Linux (x64 and arm64),
+# macOS and Windows. The release workflow runs it on a tag too.
 #
 # Each action is pinned to the full SHA of a commit, because a tag can move to other code. The
 # comment after the SHA gives the major tag that the SHA had when it was pinned. To update an
@@ -15,7 +11,6 @@ on:
   push:
     branches: [main]
   pull_request:
-  # release.yml runs this workflow on a tag before it publishes the release.
   workflow_call:
 
 # A new push cancels the older run of the same branch or pull request.
@@ -28,23 +23,16 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
-  # The check and the tests build the whole workspace, with Tauri, in the dev profile. Line tables
-  # keep the backtraces of a panic and make the target directory and the cache much smaller.
   CARGO_PROFILE_DEV_DEBUG: line-tables-only
   CARGO_INCREMENTAL: "0"
 
 jobs:
-  check-and-test:
-    name: check and test (macOS)
-    # The job runs only when the repository is public. GitHub bills the minutes of a private
-    # repository, and a macOS minute costs much more than a Linux minute. A public repository
-    # gets its standard runners free of charge. In the private repository, run `mise run check`
-    # and `mise run test` locally.
-    if: ${{ !github.event.repository.private }}
-    runs-on: macos-15
-    timeout-minutes: 120
+  check:
+    name: check (Linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
-      # The whole history with the tags: `check:version` compares the version with the last tag.
+      # The whole history: `check:commits` reads the commits of the branch.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
@@ -54,26 +42,27 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
 
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
-        with:
-          path: ~/.bun/install/cache
-          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+      - run: mise run check:version
+      - run: mise run check:fmt
+      - run: mise run check:clippy
+      - run: mise run check:deny
+      - run: mise run check:links
 
-      - run: bun install --frozen-lockfile
+  test:
+    name: test (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        # The server and a node run on Linux arm64 (pi), nodes on macOS (mac-1, mac-2) and
+        # Windows (win). The end-to-end tests use Unix shells and run on Linux and macOS only.
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-15, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-      # `check:notices` runs cargo-about offline: it reads the sources of the crates in the cargo
-      # registry. The runner has rustup too, so call the cargo of mise.
-      - name: Fetch the crates
-        run: mise exec -- cargo fetch --locked
+      - uses: jdx/mise-action@82a612c5ab8bcda7cc5db6b7e81a8e7584c3dc6e # v5
 
-      - run: mise run check
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
 
       - run: mise run test
-
-      # Again after the tests: the tests build target/debug/nh, so this run also checks the
-      # generated CLI pages. The run inside `mise run check` had no nh binary and skipped them.
-      - run: mise run check:docs
-
-      - name: Disk use at the end
-        if: always()
-        run: df -h / && du -sh target

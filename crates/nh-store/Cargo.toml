@@ -1,5 +1,6 @@
 [package]
 name = "nh-store"
+description = "The SQLite stores of the node and the server: state tables and event log in one transaction, cursors, outbox"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -10,26 +11,12 @@ rust-version.workspace = true
 [lints]
 workspace = true
 
-[features]
-# A fault injector for the write path, for the tests of the degraded mode. Tests in this
-# crate always have it.
-fault-injection = []
-
 [dependencies]
-blake3.workspace = true
-getrandom.workspace = true
-# The event log uses the event and cursor types of the API.
-nh-proto = { path = "../nh-proto", features = ["api"] }
-# Secrets do not reach the log.
-nh-redact = { path = "../nh-redact" }
-postcard.workspace = true
+nh-a2a.workspace = true
 rusqlite.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
-ulid.workspace = true
-unicode-segmentation.workspace = true
-zstd.workspace = true
 
 [dev-dependencies]
-insta.workspace = true
+tempfile.workspace = true

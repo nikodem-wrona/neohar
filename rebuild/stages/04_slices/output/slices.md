@@ -91,6 +91,16 @@ The order puts daily use first: one task on one Mac, then questions, then the te
 
 **Demo.** The same task as slice 2 with `--harness gemini`.
 
+## 9. Permission requests (M)
+
+**Goal.** A headless agent that needs a permission asks the person, and no task fails in silence because nobody was at the terminal. Added after the demo of slice 8 on the Mac, where `open -a Steam` was blocked.
+
+**Adds.** The node tool `approve`, which `claude` calls through `--permission-prompt-tool`. The node checks the allow-lists first: the rules of a custom profile (for example a `desktop` profile with `Bash(open -a *)`), the rules of the project, and the rules that a person added with "always allow". Else the task goes to `INPUT_REQUIRED` with the reason `permission`, and the person answers Allow, Always allow or Deny in `nh tui` or with `nh task answer`. The agent waits for the answer for a time; after that it ends its turn, and the answer resumes it. Codex has no way to send its approvals out of `codex exec`, so a Codex agent gets the tool `request_command`: the node asks in the same way and runs the command outside the sandbox.
+
+**Devices.** the Mac.
+
+**Demo.** `nh task new --node mac-1 "open Steam"`: the TUI shows the command, Allow opens Steam. With the `desktop` profile, the same task opens Steam with no question.
+
 ## Later, when the product works: the native apps ([D10](../../../decisions/D10-native-apps.md), [D11](../../../decisions/D11-terminal-ui-first.md))
 
 ### The Mac app (L)

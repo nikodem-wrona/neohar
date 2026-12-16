@@ -1,15 +1,17 @@
 # The GitHub release of a tag vX.Y.Z. `mise run release` makes the tag on the release commit, and
 # `git push --atomic origin main vX.Y.Z` starts this workflow.
 #
-# 1. verify: the tag is the release commit "chore(release): X.Y.Z" on main, and every version
-#    file and CHANGELOG.md agree with it (scripts/release.ts --check --tag).
-# 2. ci: the same check and tests as a push to main (ci.yml), on the tagged commit.
-# 3. build: the DMG of neohar.app for Apple silicon (mise run build:dmg), at the same time as ci.
-# 4. publish: the GitHub release, with the section of the version in CHANGELOG.md as its text and
-#    the DMG as its file. It starts only when ci and build pass.
+# 1. verify: the tag is the release commit "chore(release): X.Y.Z" on main, and Cargo.toml,
+#    Cargo.lock and CHANGELOG.md agree with it (scripts/release.ts --check --tag).
+# 2. ci: the same checks and tests as a push to main (ci.yml), on the tagged commit.
+# 3. build: nh for macOS arm64 (mac-1, mac-2), Windows x64 (win) and Linux arm64 (pi), at the
+#    same time as ci. Linux arm64 builds on Ubuntu 22.04, so the binary also runs on the older
+#    glibc of Raspberry Pi OS.
+# 4. publish: the GitHub release, with the section of CHANGELOG.md, the three binaries and
+#    SHA256SUMS. It starts only when ci and build pass.
 #
-# The DMG has an ad-hoc signature, and Apple does not notarize it. Gatekeeper blocks the first
-# launch of a downloaded copy, so the install guide tells the person how to open it.
+# The macOS binary has no signature from Apple: run `xattr -d com.apple.quarantine nh` after a
+# download from a browser.
 name: release
 
 on:
@@ -40,27 +42,47 @@ jobs:
     uses: ./.github/workflows/ci.yml
 
   build:
-    name: build the DMG
+    name: build (${{ matrix.name }})
     needs: verify
-    runs-on: macos-15
-    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macos-arm64
+            os: macos-15
+            file: nh
+          - name: windows-x64
+            os: windows-latest
+            file: nh.exe
+          - name: linux-arm64
+            os: ubuntu-22.04-arm
+            file: nh
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-      # No cache of the Rust or Bun builds: the DMG comes from the locked sources only.
+      # No cache: a release comes from the locked sources only.
       - uses: jdx/mise-action@82a612c5ab8bcda7cc5db6b7e81a8e7584c3dc6e # v5
+        with:
+          install_args: rust
 
-      - run: bun install --frozen-lockfile
+      - run: mise run build:nh
 
-      - run: mise run build:dmg
-
-      - name: Check the signature
-        run: codesign --verify --deep --strict --verbose=2 target/release/bundle/macos/neohar.app
+      - name: Name the binary
+        shell: bash
+        run: |
+          mkdir dist
+          case "${{ matrix.file }}" in
+            *.exe) cp "target/release/${{ matrix.file }}" "dist/nh-${GITHUB_REF_NAME}-${{ matrix.name }}.exe" ;;
+            *) cp "target/release/${{ matrix.file }}" "dist/nh-${GITHUB_REF_NAME}-${{ matrix.name }}" ;;
+          esac
+          ./target/release/${{ matrix.file }} --version
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: dmg
-          path: target/release/bundle/dmg/neohar_*.dmg
+          name: nh-${{ matrix.name }}
+          path: dist/*
           if-no-files-found: error
           retention-days: 7
 
@@ -80,14 +102,17 @@ jobs:
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: dmg
-          path: ${{ runner.temp }}/dmg
+          pattern: nh-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/dist
 
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           version="${GITHUB_REF_NAME#v}"
-          bun scripts/release.ts --notes "$version" > "$RUNNER_TEMP/notes.md"
-          gh release create "$GITHUB_REF_NAME" --verify-tag --title "neohar $version" \
-            --notes-file "$RUNNER_TEMP/notes.md" "$RUNNER_TEMP/dmg/neohar_${version}_aarch64.dmg"
+          cd "$RUNNER_TEMP/dist"
+          sha256sum nh-* > SHA256SUMS
+          bun "$GITHUB_WORKSPACE/scripts/release.ts" --notes "$version" > "$RUNNER_TEMP/notes.md"
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "neohar $version" --notes-file "$RUNNER_TEMP/notes.md" nh-* SHA256SUMS
